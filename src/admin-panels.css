@@ -728,12 +728,95 @@
   padding-top: 14px;
 }
 
-.pass-email-panel { display: grid; gap: 12px; }
+.pass-email-dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(644px, calc(100% - 32px));
+  max-height: calc(100dvh - 36px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 23px;
+  background: #fff;
+}
+.pass-email-dialog .modal-heading {
+  z-index: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 13px clamp(14px, 4vw, 24px);
+  background: linear-gradient(112deg, #e8f6f3, #f7fbfa 62%, #f9fbfc);
+  border-bottom: 1px solid #dce9e8;
+}
+.pass-email-dialog .modal-heading h2 {
+  margin: 0;
+  font: 670 clamp(1.12rem, 3.5vw, 1.41rem)/1.16 var(--font-display);
+  letter-spacing: -.025em;
+}
+.pass-email-dialog .modal-heading .icon-button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+.pass-email-panel {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+}
 .pass-email-panel p { margin: 0; }
-.pass-email-totals { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.pass-email-body {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px clamp(14px, 4vw, 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.pass-email-body:focus-visible {
+  outline: 2px solid #107b80;
+  outline-offset: -3px;
+}
+.pass-email-notice {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  padding: 10px 12px;
+  font-size: .82rem;
+  line-height: 1.5;
+  color: #2b5662;
+  background: #edf7fa;
+  border: 1px solid #d9e9ef;
+  border-radius: 10px;
+}
+.pass-email-notice svg { flex: none; margin-top: 1px; }
+.pass-email-notice[data-attention="true"] {
+  color: #774513;
+  background: #fff5e6;
+  border-color: #f0dfc4;
+}
+.pass-email-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pass-email-totals li {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid #e1eceb;
+  border-radius: 10px;
+  background: #f6faf9;
+}
+.pass-email-totals strong {
+  font: 650 1.26rem/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: #114c55;
+}
+.pass-email-totals span { font-size: .73rem; color: #4d626a; }
 .pass-email-recipients {
-  max-height: 36vh;
-  overflow-y: auto;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -741,18 +824,55 @@
   border-radius: 12px;
 }
 .pass-email-recipients li {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 5px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 10px;
   padding: 10px 12px;
 }
 .pass-email-recipients li + li { border-top: 1px solid #e7eff1; }
-.pass-email-recipients li div { display: grid; gap: 2px; overflow-wrap: anywhere; }
-.pass-email-recipients li span,
-.pass-email-recipients li small { font-size: .83rem; }
-.pass-email-state { color: #495e69; font-weight: 700; }
-.pass-email-state[data-status="sent"] { color: #17664c; }
+.pass-email-identity { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.pass-email-identity > div { display: flex; align-items: baseline; gap: 2px 7px; flex-wrap: wrap; }
+.pass-email-identity strong { font-size: .89rem; color: #163039; }
+.pass-email-identity span, .pass-email-identity small { color: #4b606a; font-size: .79rem; }
+.pass-email-identity > div > span { font-size: .69rem; font-weight: 730; letter-spacing: .02em; }
+.pass-email-state {
+  align-self: start;
+  max-width: 102px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #eff3f6;
+  color: #455d69;
+  font-size: .69rem;
+  font-weight: 700;
+  text-align: center;
+}
+.pass-email-state[data-status="sent"] { color: #156344; background: #e6f5eb; }
 .pass-email-state[data-status="failed"],
-.pass-email-state[data-status="review"] { color: #9b3932; }
+.pass-email-state[data-status="review"] { color: #8c4235; background: #fff0eb; }
+.pass-email-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 18px 12px;
+  color: #42616e;
+  font-size: .89rem;
+  text-align: center;
+}
+.pass-email-footer {
+  display: grid;
+  gap: 8px;
+  padding: 10px clamp(14px, 4vw, 24px) max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid #dce9e8;
+  background: #fbfdfd;
+}
+.pass-email-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.pass-email-dialog .pass-email-actions .button { margin: 0; min-height: 44px; }
+.pass-email-progress { display: grid; gap: 4px; }
+.pass-email-progress progress { width: 100%; height: 5px; accent-color: #087a80; }
+.pass-email-progress p, .pass-email-footnote { color: #536872; font-size: .75rem; }
+@media (max-width: 430px) {
+  .pass-email-dialog[open] { width: calc(100% - 20px); max-height: calc(100dvh - 24px); }
+  .pass-email-actions { justify-content: stretch; }
+  .pass-email-actions .primary { flex: 1; }
+}

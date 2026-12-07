@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Mail, RefreshCw } from "lucide-react";
+import { CircleAlert, Info, Mail, RefreshCw } from "lucide-react";
 import type {
   Gateway,
   PassEmailRecipient,
@@ -24,6 +24,7 @@ function canSend({ status }: PassEmailRecipient) {
 export function PassEmailPanel({ gateway }: { gateway: Gateway }) {
   const [recipients, setRecipients] = useState<PassEmailRecipient[]>([]);
   const [configured, setConfigured] = useState(false);
+  const [testSender, setTestSender] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [progress, setProgress] = useState<{
@@ -31,12 +32,16 @@ export function PassEmailPanel({ gateway }: { gateway: Gateway }) {
     total: number;
   } | null>(null);
   const [message, setMessage] = useState("");
+  const [attention, setAttention] = useState(false);
+  const body = useRef<HTMLDivElement>(null);
   const mounted = useRef(false);
   const stop = useRef(false);
 
   async function load() {
     setLoading(true);
+    setProgress(null);
     setMessage("");
+    setAttention(false);
     try {
       const [rows, settings] = await Promise.all([
         gateway.getPassEmailRecipients(),
@@ -45,9 +50,11 @@ export function PassEmailPanel({ gateway }: { gateway: Gateway }) {
       if (!mounted.current) return;
       setRecipients(rows);
       setConfigured(settings.configured);
+      setTestSender(settings.testSender === true);
     } catch (error) {
       if (mounted.current) {
         setConfigured(false);
+        setAttention(true);
         setMessage(
           error instanceof Error
             ? error.message
@@ -70,6 +77,7 @@ export function PassEmailPanel({ gateway }: { gateway: Gateway }) {
   async function send(batch: PassEmailRecipient[]) {
     stop.current = false;
     setMessage("");
+    setAttention(false);
     setProgress({ done: 0, total: batch.length });
     setSending(true);
     let completed = 0;
@@ -111,6 +119,8 @@ export function PassEmailPanel({ gateway }: { gateway: Gateway }) {
         }
         if (mounted.current) {
           setSending(false);
+          setAttention(Boolean(outcome));
+          if (outcome && body.current) body.current.scrollTop = 0;
           setMessage(
             outcome ||
               (stop.current
@@ -129,98 +139,151 @@ export function PassEmailPanel({ gateway }: { gateway: Gateway }) {
 
   return (
     <div className="pass-email-panel">
-      <p>
-        Review the team leaders and send each one their team’s current QR pass.
-      </p>
-      {!loading && !configured && !message && (
-        <p className="form-note">
-          {gateway.kind === "demo"
-            ? "Rehearsal shows the recipient list. Live email requires a verified sender."
-            : "Email sending is waiting for a verified sender configuration."}
-        </p>
-      )}
-      {message && <p role="status">{message}</p>}
-      {loading ? (
-        <p role="status">Loading recipients…</p>
-      ) : (
-        <>
-          <p className="pass-email-totals">
-            <strong>{pending.length} ready</strong>
-            <span>{sent} sent</span>
-            <span>{missing} missing email</span>
-            {review > 0 && <span>{review} need review</span>}
+      <div
+        className="pass-email-body"
+        ref={body}
+        tabIndex={0}
+        aria-label="Email recipient details"
+      >
+        {message ? (
+          <div
+            className="pass-email-notice"
+            data-attention={attention}
+            role="status"
+          >
+            {attention ? (
+              <CircleAlert size={18} aria-hidden="true" />
+            ) : (
+              <Info size={18} aria-hidden="true" />
+            )}
+            <p>{message}</p>
+          </div>
+        ) : (
+          !loading &&
+          (testSender || !configured ? (
+            <div className="pass-email-notice">
+              <Info size={18} aria-hidden="true" />
+              <p>
+                {testSender && configured
+                  ? "Resend test mode sends only to the inbox registered with Resend."
+                  : gateway.kind === "demo"
+                    ? "Rehearsal shows recipients without sending emails."
+                    : "Email sending is waiting for a verified sender configuration."}
+              </p>
+            </div>
+          ) : null)
+        )}
+        {loading ? (
+          <p className="pass-email-empty" role="status">
+            Loading recipients…
           </p>
-          {recipients.length ? (
-            <ul
-              className="pass-email-recipients"
-              aria-label="Team email recipients"
-            >
-              {recipients.map((row) => (
-                <li key={row.id}>
-                  <div>
-                    <strong>
-                      {row.code} · {row.name}
-                    </strong>
-                    {row.email && <span>{row.email}</span>}
-                    {row.detail && row.status !== "sent" && (
-                      <small>{row.detail}</small>
-                    )}
-                  </div>
-                  <span className="pass-email-state" data-status={row.status}>
-                    {labels[row.status]}
-                  </span>
+        ) : (
+          <>
+            <ul className="pass-email-totals" aria-label="Email summary">
+              <li>
+                <strong>{pending.length}</strong>
+                <span>To send</span>
+              </li>
+              <li>
+                <strong>{sent}</strong>
+                <span>Sent</span>
+              </li>
+              <li>
+                <strong>{missing}</strong>
+                <span>Missing email</span>
+              </li>
+              {review > 0 && (
+                <li>
+                  <strong>{review}</strong>
+                  <span>Need review</span>
                 </li>
-              ))}
+              )}
             </ul>
+            {recipients.length ? (
+              <ul
+                className="pass-email-recipients"
+                aria-label="Team email recipients"
+              >
+                {recipients.map((row) => (
+                  <li key={row.id}>
+                    <div className="pass-email-identity">
+                      <div>
+                        <span>{row.code}</span>
+                        <strong>{row.name}</strong>
+                      </div>
+                      {row.email && <span>{row.email}</span>}
+                      {row.detail && row.status !== "sent" && (
+                        <small>{row.detail}</small>
+                      )}
+                    </div>
+                    <span className="pass-email-state" data-status={row.status}>
+                      {labels[row.status]}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="pass-email-empty">
+                <Mail size={25} aria-hidden="true" />
+                <strong>No recipients yet</strong>
+                <p>Import your roster in Team Management to add recipients.</p>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      <div className="pass-email-footer">
+        {progress && (
+          <div className="pass-email-progress">
+            {sending && (
+              <progress
+                max={progress.total}
+                value={progress.done}
+                aria-label="Email send progress"
+              />
+            )}
+            <p role="status">
+              {progress.done} of {progress.total} recipients processed
+            </p>
+          </div>
+        )}
+        <div className="button-row pass-email-actions">
+          {sending ? (
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                stop.current = true;
+              }}
+            >
+              Stop after this email
+            </button>
           ) : (
-            <p>Import your roster in Team Management to add recipients.</p>
+            <button
+              type="button"
+              className="button primary"
+              disabled={!configured || loading || !pending.length}
+              onClick={() => void send(pending)}
+            >
+              <Mail size={17} /> Send {pending.length || ""} QR{" "}
+              {pending.length === 1 ? "email" : "emails"}
+            </button>
           )}
-        </>
-      )}
-      {progress && (
-        <p role="status">
-          {progress.done} of {progress.total} recipients processed
-        </p>
-      )}
-      <div className="button-row">
-        {sending ? (
           <button
             type="button"
             className="button"
-            onClick={() => {
-              stop.current = true;
-            }}
+            disabled={loading || sending}
+            onClick={() => void load()}
           >
-            Stop after this email
+            <RefreshCw size={16} /> Refresh
           </button>
-        ) : (
-          <button
-            type="button"
-            className="button primary"
-            disabled={!configured || loading || !pending.length}
-            onClick={() => void send(pending)}
-          >
-            <Mail size={17} /> Send {pending.length || ""} QR{" "}
-            {pending.length === 1 ? "email" : "emails"}
-          </button>
+        </div>
+        {sending && (
+          <p className="pass-email-footnote">
+            Keep this panel open while emails send.
+          </p>
         )}
-        <button
-          type="button"
-          className="button"
-          disabled={loading || sending}
-          onClick={() => void load()}
-        >
-          <RefreshCw size={16} /> Refresh
-        </button>
       </div>
-      {sending && (
-        <p className="form-note">Keep this panel open while emails send.</p>
-      )}
-      {!sending && sent > 0 && (
-        <p className="form-note">
-          Sent means the email service accepted the message.
-        </p>
-      )}
     </div>
   );
 }

@@ -149,7 +149,9 @@ export function createSupabaseGateway(
         p_team: teamId ?? null,
       }),
     getPassEmailSettings: () =>
-      passEmail<{ configured: boolean }>({ action: "status" }),
+      passEmail<{ configured: boolean; testSender?: boolean }>({
+        action: "status",
+      }),
     sendPassEmail: ({ id, email, passVersion }) =>
       passEmail<{ status: PassEmailStatus; stopMessage?: string }>({
         action: "send",

@@ -896,7 +896,10 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                     <button
                       className="button"
                       disabled={busy}
-                      onClick={() => setDialog({ type: "passEmails" })}
+                      onClick={() => {
+                        setError("");
+                        setDialog({ type: "passEmails" });
+                      }}
                     >
                       <Mail size={16} /> Email team QR passes
                     </button>
@@ -1573,6 +1576,9 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
       </nav>
       {dialog && (
         <Modal
+          className={
+            dialog.type === "passEmails" ? "pass-email-dialog" : undefined
+          }
           title={
             dialog.type === "team"
               ? dialog.team

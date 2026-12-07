@@ -123,7 +123,7 @@ export interface Gateway {
   getPass(teamId: string): Promise<string>;
   getPasses(): Promise<Array<{ code: string; token: string }>>;
   getPassEmailRecipients(teamId?: string): Promise<PassEmailRecipient[]>;
-  getPassEmailSettings(): Promise<{ configured: boolean }>;
+  getPassEmailSettings(): Promise<{ configured: boolean; testSender?: boolean }>;
   sendPassEmail(
     recipient: PassEmailRecipient,
   ): Promise<{ status: PassEmailStatus; stopMessage?: string }>;

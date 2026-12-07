@@ -64,8 +64,9 @@ Deno.serve(async (request) => {
 
     const apiKey = Deno.env.get("RESEND_API_KEY");
     const from = Deno.env.get("RIH_QR_EMAIL_FROM");
+    const testSender = /@resend\.dev\s*>?\s*$/i.test(from ?? "");
     if (payload.action === "status")
-      return respond(200, { configured: Boolean(apiKey && from) });
+      return respond(200, { configured: Boolean(apiKey && from), testSender });
     if (
       payload.action !== "send" ||
       typeof payload.teamId !== "string" ||
@@ -150,8 +151,20 @@ Deno.serve(async (request) => {
           stopMessage =
             "The email service reached a sending limit. Resume once the limit resets.";
         } else if ([401, 403].includes(result.status)) {
-          stopMessage =
-            "The email service rejected the sender or credentials. Check the sending configuration.";
+          const problem = await result.json().catch(() => null);
+          if (
+            testSender &&
+            result.status === 403 &&
+            typeof problem?.message === "string" &&
+            /testing emails|own email address/i.test(problem.message)
+          ) {
+            detail = "This address is outside the Resend test account.";
+            stopMessage =
+              "Resend’s test sender only delivers to the email address registered with Resend. A verified sending domain is needed for other recipients.";
+          } else {
+            stopMessage =
+              "The email service rejected the sender or credentials. Check the sending configuration.";
+          }
         }
       }
     } catch {

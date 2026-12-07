@@ -24,10 +24,12 @@ export function Modal({
   title,
   children,
   onClose,
+  className,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  className?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -37,7 +39,12 @@ export function Modal({
     return () => el?.close();
   }, []);
   return (
-    <dialog ref={ref} className="modal" aria-labelledby={titleId} onCancel={onClose}>
+    <dialog
+      ref={ref}
+      className={className ? `modal ${className}` : "modal"}
+      aria-labelledby={titleId}
+      onCancel={onClose}
+    >
       <div className="modal-heading">
         <h2 id={titleId}>{title}</h2>
         <button
