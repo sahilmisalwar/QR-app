@@ -22,14 +22,15 @@ export function createSupabaseGateway(
   const client = createClient(url, publishableKey);
   const account = createAccountAccess(client);
 
-  async function call<T>(operation: string, payload: object = {}): Promise<T> {
+  async function rpc<T>(
+    name: string,
+    args: Record<string, unknown>,
+  ): Promise<T> {
     if (!navigator.onLine)
       throw new AppError("OFFLINE", "Reconnect before continuing.");
-    const { data, error } = await client.schema("api").rpc("call", {
-      p_event: eventId,
-      p_operation: operation,
-      p_payload: payload,
-    });
+    const { data, error } = await client
+      .schema("api")
+      .rpc(name, { ...args, p_event: eventId });
     if (error) {
       const [code, ...message] = error.message.split("|");
       throw new AppError(
@@ -40,6 +41,24 @@ export function createSupabaseGateway(
       );
     }
     return data as T;
+  }
+
+  const call = <T>(operation: string, payload: object = {}) =>
+    rpc<T>("call", { p_operation: operation, p_payload: payload });
+
+  async function updateVolunteer(body: object) {
+    const { error } = await client.functions.invoke("create-volunteer", {
+      body: { ...body, eventId },
+    });
+    if (!error) return;
+    const response = error.context instanceof Response ? error.context : null;
+    const result = await response?.json().catch(() => null);
+    throw new AppError(
+      "ACCOUNT_UPDATE_FAILED",
+      typeof result?.message === "string" && response?.status !== 404
+        ? result.message
+        : "Could not verify the volunteer account update. Check your connection and try again.",
+    );
   }
 
   return {
@@ -115,23 +134,14 @@ export function createSupabaseGateway(
     async assignStaff(staff) {
       await call("assign", { staff });
     },
-    async createVolunteer(volunteer) {
-      const { error } = await client.functions.invoke("create-volunteer", {
-        body: { ...volunteer, eventId },
-      });
-      if (error) {
-        const body =
-          error.context instanceof Response
-            ? await error.context.json().catch(() => null)
-            : null;
-        throw new AppError(
-          "ACCOUNT_CREATION_FAILED",
-          typeof body?.message === "string" && error.context.status !== 404
-            ? body.message
-            : "Could not verify account creation. Check the volunteer list before retrying.",
-        );
-      }
-    },
+    createVolunteer: updateVolunteer,
+    changeVolunteerPassword: (volunteerId, password) =>
+      updateVolunteer({ action: "reset-password", volunteerId, password }),
+    removeVolunteer: (volunteerId) =>
+      rpc<void>("manage_volunteer", {
+        p_volunteer: volunteerId,
+        p_action: "remove",
+      }),
     exportData: () => call<Snapshot>("export"),
     async resetDemo() {
       throw new AppError(

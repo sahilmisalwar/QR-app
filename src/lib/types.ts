@@ -5,6 +5,7 @@ export interface Staff {
   id: string;
   name: string;
   username?: string | null;
+  removedAt?: string | null;
   role: Role;
   mode: Mode;
   day: number;
@@ -108,6 +109,8 @@ export interface Gateway {
   setActiveDay(day: number): Promise<void>;
   assignStaff(staff: Staff): Promise<void>;
   createVolunteer(account: VolunteerAccount): Promise<void>;
+  changeVolunteerPassword(volunteerId: string, password: string): Promise<void>;
+  removeVolunteer(volunteerId: string): Promise<void>;
   exportData(): Promise<Snapshot>;
   resetDemo(): Promise<void>;
 }

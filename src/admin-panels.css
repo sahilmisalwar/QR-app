@@ -719,3 +719,11 @@
 }
 .active-day-panel h2 { margin: 0 0 5px; }
 .active-day-panel p { max-width: 48ch; margin: 0; }
+
+.volunteer-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid var(--line, #dbe3e6);
+  padding-top: 14px;
+}

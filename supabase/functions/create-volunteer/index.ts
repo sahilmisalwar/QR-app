@@ -22,7 +22,7 @@ Deno.serve(async (request) => {
   if (request.method === "OPTIONS")
     return new Response(null, { status: 204, headers });
   if (request.method !== "POST")
-    return respond(405, "Use POST to create a volunteer account.");
+    return respond(405, "Use POST to manage a volunteer account.");
   const authorization = request.headers.get("Authorization");
   const token = authorization?.match(/^Bearer ([^\s]+)$/i)?.[1];
   if (!token) return respond(401, "Sign in as an administrator.");
@@ -31,7 +31,7 @@ Deno.serve(async (request) => {
   const publicKey = Deno.env.get("SUPABASE_ANON_KEY");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !publicKey || !serviceKey)
-    return respond(503, "Volunteer account creation is unavailable.");
+    return respond(503, "Volunteer account management is unavailable.");
 
   try {
     const payload = await request.json().catch(() => null);
@@ -67,8 +67,47 @@ Deno.serve(async (request) => {
     )
       return respond(
         403,
-        "Only an active event administrator can add volunteers.",
+        "Only an active event administrator can manage volunteers.",
       );
+
+    if (
+      typeof payload.password !== "string" ||
+      !validVolunteerPassword(payload.password)
+    )
+      return respond(
+        400,
+        "Use a password of at least 12 characters and up to 72 UTF-8 bytes.",
+      );
+    const admin = createClient(url, serviceKey, { auth: credentials });
+
+    if (payload.action === "reset-password") {
+      const volunteerId = payload.volunteerId;
+      if (typeof volunteerId !== "string" || !uuid.test(volunteerId))
+        return respond(400, "Choose a valid volunteer account.");
+      const { error: scopeError } = await caller
+        .schema("api")
+        .rpc("manage_volunteer", {
+          p_event: eventId,
+          p_volunteer: volunteerId,
+          p_action: "password_target",
+        });
+      if (scopeError)
+        return respond(
+          403,
+          scopeError.message.split("|")[1] ??
+            "You cannot change this password.",
+        );
+      const { error } = await admin.auth.admin.updateUserById(volunteerId, {
+        password: payload.password,
+      });
+      if (error?.code === "weak_password")
+        return respond(400, "Choose a stronger password.");
+      if (error)
+        return respond(500, "Could not verify the password change. Try again.");
+      return respond(200, "Volunteer password changed.");
+    }
+    if (payload.action !== undefined)
+      return respond(400, "Choose a valid volunteer account action.");
 
     const username =
       typeof payload.username === "string"
@@ -82,18 +121,9 @@ Deno.serve(async (request) => {
       return respond(400, "Enter a valid username with 3–32 characters.");
     if (name.length > 120)
       return respond(400, "Enter a display name up to 120 characters.");
-    if (
-      typeof payload.password !== "string" ||
-      !validVolunteerPassword(payload.password)
-    )
-      return respond(
-        400,
-        "Use a password of at least 12 characters and up to 72 UTF-8 bytes.",
-      );
     if (!["entry", "lunch", "dinner"].includes(payload.mode))
       return respond(400, "Choose Entry, Lunch or Dinner.");
 
-    const admin = createClient(url, serviceKey, { auth: credentials });
     const { error } = await admin.auth.admin.createUser({
       email: volunteerLoginEmail(eventId, username),
       password: payload.password,
@@ -121,7 +151,7 @@ Deno.serve(async (request) => {
   } catch {
     return respond(
       500,
-      "Could not verify account creation. Check the volunteer list before retrying.",
+      "Could not verify the account update. Check the volunteer list before retrying.",
     );
   }
 });

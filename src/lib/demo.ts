@@ -1078,6 +1078,37 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
         );
       });
     },
+    async changeVolunteerPassword(volunteerId, password) {
+      return transaction((state) => {
+        requireActor(state, getSession(), true);
+        if (
+          !state.staff.some(
+            (person) =>
+              person.id === volunteerId &&
+              person.role === "volunteer" &&
+              !person.removedAt,
+          )
+        )
+          throw new AppError("NOT_FOUND", "Volunteer not found.");
+        if (!validVolunteerPassword(password))
+          throw new AppError("INVALID_INPUT", "Enter a valid password.");
+      });
+    },
+    async removeVolunteer(volunteerId) {
+      return transaction((state) => {
+        const actor = requireActor(state, getSession(), true);
+        const target = state.staff.find(
+          (person) => person.id === volunteerId && person.role === "volunteer",
+        );
+        if (!target) throw new AppError("NOT_FOUND", "Volunteer not found.");
+        if (target.removedAt) return;
+        target.active = false;
+        target.removedAt = new Date(now()).toISOString();
+        state.assignmentRevisions[target.id] =
+          (state.assignmentRevisions[target.id] ?? 1) + 1;
+        addAudit(state, actor, "Volunteer removed", target.name, now());
+      });
+    },
     async assignStaff(input: Staff) {
       return transaction((state) => {
         const actor = requireActor(state, getSession(), true);
@@ -1085,6 +1116,7 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
         if (
           !existing ||
           existing.role !== "volunteer" ||
+          existing.removedAt ||
           input.role !== "volunteer"
         )
           throw new AppError(

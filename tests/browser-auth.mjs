@@ -119,7 +119,7 @@ await page.route(env.VITE_SUPABASE_URL + "/**", async (route) => {
       expect(req.postDataJSON().email).toBe(
         `entry_lead@${env.VITE_EVENT_ID.toLowerCase()}.volunteers.invalid`,
       );
-      expect(req.postDataJSON().password).toBe("Mock-volunteer-password");
+      expect(req.postDataJSON().password).toBe("Mock-updated-volunteer-password");
     }
     return json(route, session());
   }
@@ -127,6 +127,13 @@ await page.route(env.VITE_SUPABASE_URL + "/**", async (route) => {
     const account = req.postDataJSON();
     const accessToken = req.headers().authorization.split(" ")[1];
     expect(JSON.parse(Buffer.from(accessToken.split(".")[1], "base64url").toString()).aal).toBe("aal2");
+    if (account.action === "reset-password") {
+      expect(account).toEqual({
+        eventId: env.VITE_EVENT_ID, action: "reset-password",
+        volunteerId: createdVolunteer.id, password: "Mock-updated-volunteer-password",
+      });
+      return json(route, { message: "Volunteer password changed." });
+    }
     expect(account).toEqual({
       eventId: env.VITE_EVENT_ID,
       username: "Entry_Lead",
@@ -239,6 +246,15 @@ await newVolunteer.getByLabel("Checkpoint").selectOption("entry");
 await newVolunteer.getByRole("button", { name: "Create volunteer" }).click();
 await expect(page.getByRole("heading", { name: "QR Test Volunteer" })).toBeVisible();
 await expect(page.getByText("entry_lead", { exact: true })).toBeVisible();
+await page.getByRole("button", { name: "Manage", exact: true }).click();
+await page.getByRole("button", { name: "Change password", exact: true }).click();
+await page.getByLabel("New password", { exact: true }).fill("Mock-updated-volunteer-password");
+await page.getByLabel("Confirm new password", { exact: true }).fill("Different-mock-password");
+await page.getByRole("button", { name: "Save new password" }).click();
+await expect(page.getByRole("alert")).toContainText("Passwords do not match");
+await page.getByLabel("Confirm new password", { exact: true }).fill("Mock-updated-volunteer-password");
+await page.getByRole("button", { name: "Save new password" }).click();
+await expect(page.getByText("Volunteer password changed", { exact: true })).toBeVisible();
 await page.getByRole("button", { name: "Sign out", exact: true }).click();
 await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
 expect(signouts).toBe(1);
@@ -288,7 +304,7 @@ expect(signouts).toBe(2);
 
 signingInAsVolunteer = true;
 await page.getByLabel("Username or email", { exact: true }).fill("ENTRY_LEAD");
-await page.getByLabel("Password", { exact: true }).fill("Mock-volunteer-password");
+await page.getByLabel("Password", { exact: true }).fill("Mock-updated-volunteer-password");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
 await expect(page.getByRole("heading", { name: "Entry Check-in", exact: true })).toBeVisible();
 expect(errors).toEqual([]);

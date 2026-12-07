@@ -66,6 +66,7 @@ type Dialog =
   | { type: "schedule"; schedule: Schedule }
   | { type: "staff"; staff: Staff }
   | { type: "newVolunteer" }
+  | { type: "volunteerPassword"; staff: Staff }
   | { type: "import"; teams: Array<Omit<Team, "id">> }
   | { type: "help" }
   | null;
@@ -625,7 +626,7 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
             </button>
           </div>
         )}
-        {error && (
+        {error && !dialog && (
           <div className="error-banner" role="alert">
             {error}
             <button
@@ -1149,7 +1150,7 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
             </section>
             <div className="staff-grid">
               {snapshot.staff
-                .filter((s) => s.role === "volunteer")
+                .filter((s) => s.role === "volunteer" && !s.removedAt)
                 .map((s) => (
                   <section className="panel staff-card" key={s.id}>
                     <div className="staff-card-top">
@@ -1567,11 +1568,13 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                       : "Set checkpoint hours"
                     : dialog.type === "newVolunteer"
                       ? "Add volunteer"
-                      : dialog.type === "staff"
-                        ? "Manage assignment"
-                        : dialog.type === "import"
-                          ? "Review roster import"
-                          : "Your event workspace"
+                      : dialog.type === "volunteerPassword"
+                        ? "Change volunteer password"
+                        : dialog.type === "staff"
+                          ? "Manage assignment"
+                          : dialog.type === "import"
+                            ? "Review roster import"
+                            : "Your event workspace"
           }
           onClose={() => {
             if (!busy) setDialog(null);
@@ -1971,6 +1974,102 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
               </p>
               <button className="button primary" disabled={busy}>
                 Save assignment
+              </button>
+              <div className="button-row volunteer-account-actions">
+                <button
+                  type="button"
+                  className="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setError("");
+                    setDialog({
+                      type: "volunteerPassword",
+                      staff: dialog.staff,
+                    });
+                  }}
+                >
+                  Change password
+                </button>
+                <button
+                  type="button"
+                  className="button danger"
+                  disabled={busy}
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        `Remove ${dialog.staff.name} from this event? Scanner access ends immediately. Past check-ins stay in history.`,
+                      )
+                    )
+                      return;
+                    void run(async () => {
+                      await gateway.removeVolunteer(dialog.staff.id);
+                      setDialog(null);
+                    }, "Volunteer removed");
+                  }}
+                >
+                  Remove volunteer
+                </button>
+              </div>
+            </form>
+          )}
+          {dialog.type === "volunteerPassword" && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                const password = String(form.get("password"));
+                if (password !== form.get("confirmPassword")) {
+                  setError("Passwords do not match.");
+                  return;
+                }
+                if (!validVolunteerPassword(password)) {
+                  setError(
+                    "Use a password of at least 12 characters and up to 72 UTF-8 bytes.",
+                  );
+                  return;
+                }
+                void run(
+                  async () => {
+                    await gateway.changeVolunteerPassword(
+                      dialog.staff.id,
+                      password,
+                    );
+                    setDialog(null);
+                  },
+                  gateway.kind === "demo"
+                    ? "Password form tested in rehearsal"
+                    : "Volunteer password changed",
+                );
+              }}
+            >
+              <p>
+                {dialog.staff.name}
+                {dialog.staff.username && ` · ${dialog.staff.username}`}
+              </p>
+              <label>
+                New password
+                <input
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={72}
+                  required
+                />
+              </label>
+              <label>
+                Confirm new password
+                <input
+                  name="confirmPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={72}
+                  required
+                />
+              </label>
+              <button className="button primary" disabled={busy}>
+                {busy ? "Saving…" : "Save new password"}
               </button>
             </form>
           )}

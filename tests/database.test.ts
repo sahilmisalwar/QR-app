@@ -455,3 +455,42 @@ test("trusted Auth provisioning creates only a volunteer and rolls back on assig
     ),
   );
 });
+
+test("only an MFA-verified admin can manage event volunteers", async () => {
+  const manage = (action: string, target = volunteer) =>
+    db.query("select api.manage_volunteer($1::uuid,$2::uuid,$3)", [
+      event,
+      target,
+      action,
+    ]);
+  await actor(volunteer);
+  await assert.rejects(manage("remove"), /FORBIDDEN/);
+  await assert.rejects(manage("password_target"), /FORBIDDEN/);
+  await actor(admin, "aal1");
+  await assert.rejects(manage("remove"), /MFA_REQUIRED/);
+  await assert.rejects(manage("password_target"), /MFA_REQUIRED/);
+  await actor(admin);
+  await assert.rejects(manage("remove", admin), /NOT_FOUND/);
+  await assert.rejects(manage("password_target", admin), /NOT_FOUND/);
+  await manage("password_target");
+  const before = await call("snapshot");
+  await manage("remove");
+  await manage("remove");
+  await assert.rejects(manage("password_target"), /NOT_FOUND/);
+  const after = await call("snapshot");
+  const target = after.staff.find((person: any) => person.id === volunteer);
+  assert.equal(target.active, false);
+  assert.ok(target.removedAt);
+  assert.deepEqual(after.claims, before.claims);
+  assert.equal(
+    after.audit.filter((entry: any) => entry.action === "Volunteer removed")
+      .length,
+    1,
+  );
+  await assert.rejects(
+    call("assign", { staff: { ...target, active: true } }),
+    /removed_volunteer_is_inactive/,
+  );
+  await actor(volunteer);
+  await assert.rejects(call("context"), /FORBIDDEN/);
+});
