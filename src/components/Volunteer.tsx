@@ -98,22 +98,23 @@ export function Volunteer({
   const cameraGeneration = useRef(0);
   const decodeBusy = useRef(false);
   const mode = user.mode;
+  const day = snapshot.activeDay ?? user.day;
   const label = labels[mode];
   const CheckpointIcon =
     mode === "entry" ? DoorOpen : mode === "lunch" ? Utensils : Moon;
   const schedule = snapshot.schedules.find(
-    (item) => item.day === user.day && item.mode === mode,
+    (item) => item.day === day && item.mode === mode,
   );
   const eligible = schedule?.enabled
     ? snapshot.teams.filter((team) => team.active)
     : [];
   const history = snapshot.claims
-    .filter((claim) => claim.day === user.day && claim.mode === mode)
+    .filter((claim) => claim.day === day && claim.mode === mode)
     .sort((a, b) => b.at.localeCompare(a.at));
   const claims = history.filter((claim) => claim.status === "confirmed");
   const completed = eligible.filter(
     (team) =>
-      confirmedMembers(claims, team, user.day, mode).size === memberCount(team),
+      confirmedMembers(claims, team, day, mode).size === memberCount(team),
   ).length;
   const percent = eligible.length
     ? Math.round((completed / eligible.length) * 100)
@@ -122,6 +123,12 @@ export function Volunteer({
   const meal = mode !== "entry";
   const fresh = Date.now() - new Date(snapshot.serverTime).getTime() < 20000;
   const healthy = online && fresh;
+  const serverTime = Date.parse(snapshot.serverTime);
+  const checkpointOpen =
+    schedule?.enabled === true &&
+    serverTime >= Date.parse(schedule.opens) &&
+    serverTime < Date.parse(schedule.closes);
+  const changedDay = preview !== null && preview.day !== day;
 
   const stopCamera = useCallback(() => {
     cameraGeneration.current += 1;
@@ -165,7 +172,10 @@ export function Volunteer({
   useEffect(() => {
     if (screen === "home") return;
     const area = focusArea.current;
-    area?.focus({ preventScroll: screen === "result" && !!area?.querySelector(".receipt-hero") });
+    area?.focus({
+      preventScroll:
+        screen === "result" && !!area?.querySelector(".receipt-hero"),
+    });
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || !area) return;
       const controls = Array.from(
@@ -221,9 +231,11 @@ export function Volunteer({
             "You are offline. Restore your connection before verifying a team.",
           );
         const [next] = await Promise.all([
-          gateway.preview(value.trim(), user.day, user.mode),
+          gateway.preview(value.trim(), day, user.mode),
           new Promise<void>((done) => {
-            const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            const reduceMotion = window.matchMedia(
+              "(prefers-reduced-motion: reduce)",
+            ).matches;
             window.setTimeout(done, reduceMotion ? 350 : 1250);
           }),
         ]);
@@ -242,7 +254,7 @@ export function Volunteer({
         decodeBusy.current = false;
       }
     },
-    [gateway, stopCamera, user.day, user.mode],
+    [gateway, stopCamera, day, user.mode],
   );
 
   const startCamera = useCallback(async () => {
@@ -407,7 +419,7 @@ export function Volunteer({
       <div className="v-app">
         {gateway.kind === "demo" && (
           <div className="v-demo">
-            LOCAL DEMO <span>Sample teams · day {user.day}</span>
+            LOCAL DEMO <span>Sample teams · day {day}</span>
           </div>
         )}
         <BrandHeader />
@@ -419,7 +431,7 @@ export function Volunteer({
                   <CheckpointIcon size={29} />
                 </div>
                 <div>
-                  <p>RIH 2.0 · Volunteer</p>
+                  <p>Day {day} · Volunteer</p>
                   <h1>
                     {tab === "history"
                       ? "Scan history"
@@ -432,7 +444,7 @@ export function Volunteer({
                       ? meal
                         ? "Meal verification & access"
                         : "Verify team passes and manage entry"
-                      : `Day ${user.day} · ${label} checkpoint`}
+                      : `Day ${day} · ${label} checkpoint`}
                   </span>
                 </div>
               </header>
@@ -452,7 +464,8 @@ export function Volunteer({
                     <div className="station-progress-copy">
                       <h2>{label} progress</h2>
                       <div className="station-progress-count">
-                        {completed}<small> / {eligible.length}</small>
+                        {completed}
+                        <small> / {eligible.length}</small>
                       </div>
                       <p>Teams checked in</p>
                     </div>
@@ -465,24 +478,49 @@ export function Volunteer({
                       aria-valuemax={100}
                     >
                       <svg viewBox="0 0 100 100" aria-hidden="true">
-                        <circle className="station-dial-ticks" cx="50" cy="50" r="47" pathLength="100" />
-                        <circle className="station-dial-track" cx="50" cy="50" r="39" />
+                        <circle
+                          className="station-dial-ticks"
+                          cx="50"
+                          cy="50"
+                          r="47"
+                          pathLength="100"
+                        />
+                        <circle
+                          className="station-dial-track"
+                          cx="50"
+                          cy="50"
+                          r="39"
+                        />
                         {percent > 0 && (
-                          <circle className="station-dial-fill" cx="50" cy="50" r="39" pathLength="100"
-                            strokeDasharray={`${percent} 100`} />
+                          <circle
+                            className="station-dial-fill"
+                            cx="50"
+                            cy="50"
+                            r="39"
+                            pathLength="100"
+                            strokeDasharray={`${percent} 100`}
+                          />
                         )}
                       </svg>
-                      <strong>{percent}<small>%</small></strong>
+                      <strong>
+                        {percent}
+                        <small>%</small>
+                      </strong>
                     </div>
                     <div className="station-progress-remaining">
                       <Clock3 size={15} aria-hidden="true" />
-                      <span><strong>{Math.max(0, eligible.length - completed)}</strong> remaining</span>
+                      <span>
+                        <strong>
+                          {Math.max(0, eligible.length - completed)}
+                        </strong>{" "}
+                        remaining
+                      </span>
                     </div>
                   </section>
                   <button
                     className="station-pass"
                     onClick={openScanner}
-                    disabled={!online}
+                    disabled={!online || !checkpointOpen}
                     aria-labelledby="station-pass-title"
                     aria-describedby="station-pass-instructions"
                   >
@@ -491,13 +529,26 @@ export function Volunteer({
                     </span>
                     <span className="station-pass-copy">
                       <strong id="station-pass-title">
-                        {online ? "Open Scanner" : "Scanner offline"}
+                        {!online
+                          ? "Scanner offline"
+                          : checkpointOpen
+                            ? "Open Scanner"
+                            : "Checkpoint closed"}
                       </strong>
                       <span id="station-pass-instructions">
-                        {online ? "Scan a pass and select the members present." : "Reconnect to scan a team pass."}
+                        {!online
+                          ? "Reconnect to scan a team pass."
+                          : checkpointOpen
+                            ? "Scan a pass and select the members present."
+                            : schedule?.enabled &&
+                                serverTime < Date.parse(schedule.opens)
+                              ? `Opens at ${formatTime(schedule.opens)} IST.`
+                              : `Scanning is closed for Day ${day}.`}
                       </span>
                     </span>
-                    <span className="station-pass-arrow" aria-hidden="true"><ArrowRight size={20} /></span>
+                    <span className="station-pass-arrow" aria-hidden="true">
+                      <ArrowRight size={20} />
+                    </span>
                   </button>
                   <section className="v-last-card">
                     <span className="v-last-icon">
@@ -608,7 +659,7 @@ export function Volunteer({
                     </div>
                     <div>
                       <dt>Event day</dt>
-                      <dd>Day {user.day}</dd>
+                      <dd>Day {day}</dd>
                     </div>
                     <div>
                       <dt>Access</dt>
@@ -694,7 +745,7 @@ export function Volunteer({
               </button>
               <div>
                 <span>
-                  DAY {user.day} · {label.toUpperCase()}
+                  DAY {day} · {label.toUpperCase()}
                 </span>
                 <h1 id="v-flow-title">{title}</h1>
               </div>
@@ -722,7 +773,9 @@ export function Volunteer({
                           ? "Camera live"
                           : cameraError
                             ? "Camera unavailable"
-                            : error ? "Camera paused" : "Camera standby"}
+                            : error
+                              ? "Camera paused"
+                              : "Camera standby"}
                     </span>
                   </div>
                   <div className="v-lens" aria-hidden="true">
@@ -831,7 +884,7 @@ export function Volunteer({
                   <div className="v-review-id-line">
                     <span className="v-checkpoint-pill">
                       <CheckpointIcon size={16} />
-                      {label} Check-in · Day {user.day}
+                      {label} Check-in · Day {preview.day}
                     </span>
                     <span className="v-team-code">{preview.team.code}</span>
                   </div>
@@ -896,9 +949,11 @@ export function Volunteer({
                   <div>
                     <strong>{label} confirmation</strong>
                     <span>
-                      {seconds > 0
-                        ? `Confirmation expires in ${seconds}s`
-                        : "Preview expired. Scan the pass again."}
+                      {changedDay
+                        ? `Day ${day} is now active. Scan the pass again.`
+                        : seconds > 0
+                          ? `Confirmation expires in ${seconds}s`
+                          : "Preview expired. Scan the pass again."}
                     </span>
                   </div>
                 </div>
@@ -914,6 +969,7 @@ export function Volunteer({
                   disabled={
                     busy ||
                     !online ||
+                    changedDay ||
                     seconds <= 0 ||
                     selectedMembers.length === 0
                   }
@@ -926,7 +982,9 @@ export function Volunteer({
                   onClick={reset}
                   disabled={busy}
                 >
-                  Cancel and return to station
+                  {changedDay
+                    ? `Return to Day ${day} station`
+                    : "Cancel and return to station"}
                 </button>
                 <p className="v-confirm-note">
                   <LockKeyhole size={14} />
@@ -943,9 +1001,17 @@ export function Volunteer({
                 ) : (
                   <>
                     <div className="v-result-icon" aria-hidden="true">
-                      {receipt.code === "VOIDED" ? <Info size={44} /> : <X size={44} />}
+                      {receipt.code === "VOIDED" ? (
+                        <Info size={44} />
+                      ) : (
+                        <X size={44} />
+                      )}
                     </div>
-                    <h2>{receipt.code === "VOIDED" ? "Check-in Corrected" : "Already Checked In"}</h2>
+                    <h2>
+                      {receipt.code === "VOIDED"
+                        ? "Check-in Corrected"
+                        : "Already Checked In"}
+                    </h2>
                   </>
                 )}
                 <p>

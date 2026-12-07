@@ -2,6 +2,11 @@ import { createClient } from "@supabase/supabase-js";
 import { createAccountAccess } from "./account";
 import { AppError } from "./types";
 import type { Gateway, Staff, Snapshot, Preview, Receipt } from "./types";
+import {
+  normalizeUsername,
+  validVolunteerUsername,
+  volunteerLoginEmail,
+} from "../../supabase/functions/_shared/volunteer-credentials";
 
 export function createSupabaseGateway(
   url: string,
@@ -50,7 +55,16 @@ export function createSupabaseGateway(
       if (!data.session) return null;
       return call<Staff>("context");
     },
-    async login(email, password) {
+    async login(identifier, password) {
+      const username = normalizeUsername(identifier);
+      const email = identifier.includes("@")
+        ? identifier.trim()
+        : volunteerLoginEmail(eventId, username);
+      if (!identifier.includes("@") && !validVolunteerUsername(username))
+        throw new AppError(
+          "SIGN_IN_FAILED",
+          "Enter your username or email address.",
+        );
       const { error } = await client.auth.signInWithPassword({
         email,
         password,
@@ -86,6 +100,8 @@ export function createSupabaseGateway(
       await call("import_teams", { teams });
     },
     getPass: (teamId) => call<string>("pass", { teamId }),
+    getPasses: () =>
+      call<Array<{ code: string; token: string }>>("batch_passes"),
     rotatePass: (teamId, reason) => call<string>("rotate", { teamId, reason }),
     async voidClaim(claimId, reason) {
       await call("void", { claimId, reason });
@@ -93,8 +109,28 @@ export function createSupabaseGateway(
     async saveSchedule(schedule, reason) {
       await call("schedule", { schedule, reason });
     },
+    async setActiveDay(day) {
+      await call("active_day", { day });
+    },
     async assignStaff(staff) {
       await call("assign", { staff });
+    },
+    async createVolunteer(volunteer) {
+      const { error } = await client.functions.invoke("create-volunteer", {
+        body: { ...volunteer, eventId },
+      });
+      if (error) {
+        const body =
+          error.context instanceof Response
+            ? await error.context.json().catch(() => null)
+            : null;
+        throw new AppError(
+          "ACCOUNT_CREATION_FAILED",
+          typeof body?.message === "string" && error.context.status !== 404
+            ? body.message
+            : "Could not verify account creation. Check the volunteer list before retrying.",
+        );
+      }
     },
     exportData: () => call<Snapshot>("export"),
     async resetDemo() {

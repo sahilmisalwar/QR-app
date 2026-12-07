@@ -12,6 +12,10 @@ For sample data, open **Start Rehearsal.cmd**, or run `npm run dev:demo`, at **h
 
 Try **Unclaimed team** in a volunteer scanner to review members and explicitly confirm. Select the members present at Entry, Lunch or Dinner. Scan the same pass again for the remaining members. Once everyone is checked in for that checkpoint and day, the scanner shows the team as complete. **CodeCrafters** demonstrates a duplicate. You can also generate a QR in Admin → QR Passes and scan its downloaded image in the volunteer flow.
 
+In **Event Operations**, set each day's checkpoint hours using **Viewing day**. The **Switch to Day 2** control moves all volunteer scanners to Day 2, with the same checkpoint assignments. The new day appears on the scanner. Check-ins remain linked to the day and checkpoint on which they were confirmed, and **Reports & Export** downloads Entry, Lunch and Dinner for the viewing day. Switch days only when you're ready to stop accepting new scans for the old day.
+
+Use **QR Passes → Download all team QR passes** for a ZIP of the active teams' existing QR images. Teams use the same passes on both days.
+
 ## Included in this build
 
 - Light admin dashboard with the reference masthead, teal navigation, progress rings, live totals and quick actions.

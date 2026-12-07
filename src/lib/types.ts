@@ -4,10 +4,17 @@ export type Role = "admin" | "volunteer";
 export interface Staff {
   id: string;
   name: string;
+  username?: string | null;
   role: Role;
   mode: Mode;
   day: number;
   active: boolean;
+}
+export interface VolunteerAccount {
+  username: string;
+  password: string;
+  name: string;
+  mode: Mode;
 }
 export interface Team {
   id: string;
@@ -52,6 +59,7 @@ export interface Audit {
   detail: string;
 }
 export interface Snapshot {
+  activeDay: number;
   teams: Team[];
   claims: Claim[];
   staff: Staff[];
@@ -78,7 +86,7 @@ export interface Gateway {
   kind: "demo" | "supabase";
   account?: AccountAccess;
   session(): Promise<Staff | null>;
-  login(email: string, password: string): Promise<Staff>;
+  login(identifier: string, password: string): Promise<Staff>;
   demoLogin(role: Role, mode?: Mode): Promise<Staff>;
   logout(): Promise<void>;
   snapshot(): Promise<Snapshot>;
@@ -93,10 +101,13 @@ export interface Gateway {
   archiveTeam(teamId: string): Promise<void>;
   importTeams(teams: Array<Omit<Team, "id">>): Promise<void>;
   getPass(teamId: string): Promise<string>;
+  getPasses(): Promise<Array<{ code: string; token: string }>>;
   rotatePass(teamId: string, reason: string): Promise<string>;
   voidClaim(claimId: string, reason: string): Promise<void>;
   saveSchedule(schedule: Schedule, reason: string): Promise<void>;
+  setActiveDay(day: number): Promise<void>;
   assignStaff(staff: Staff): Promise<void>;
+  createVolunteer(account: VolunteerAccount): Promise<void>;
   exportData(): Promise<Snapshot>;
   resetDemo(): Promise<void>;
 }

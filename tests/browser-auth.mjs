@@ -70,6 +70,7 @@ let factor = false,
   snapshots = 0,
   updates = 0,
   signouts = 0;
+let createdVolunteer, signingInAsVolunteer = false;
 const user = () => ({
   id: uid,
   email: "ui-test@example.invalid",
@@ -113,7 +114,33 @@ const json = (route, data, status = 200) =>
 await page.route(env.VITE_SUPABASE_URL + "/**", async (route) => {
   const req = route.request(),
     url = new URL(req.url());
-  if (url.pathname.endsWith("/token")) return json(route, session());
+  if (url.pathname.endsWith("/token")) {
+    if (signingInAsVolunteer) {
+      expect(req.postDataJSON().email).toBe(
+        `entry_lead@${env.VITE_EVENT_ID.toLowerCase()}.volunteers.invalid`,
+      );
+      expect(req.postDataJSON().password).toBe("Mock-volunteer-password");
+    }
+    return json(route, session());
+  }
+  if (url.pathname.endsWith("/create-volunteer")) {
+    const account = req.postDataJSON();
+    const accessToken = req.headers().authorization.split(" ")[1];
+    expect(JSON.parse(Buffer.from(accessToken.split(".")[1], "base64url").toString()).aal).toBe("aal2");
+    expect(account).toEqual({
+      eventId: env.VITE_EVENT_ID,
+      username: "Entry_Lead",
+      name: "QR Test Volunteer",
+      password: "Mock-volunteer-password",
+      mode: "entry",
+    });
+    createdVolunteer = {
+      id: "00000000-0000-4000-8000-000000000333",
+      name: account.name, username: "entry_lead", role: "volunteer",
+      mode: account.mode, day: 1, active: true,
+    };
+    return json(route, { message: "Volunteer account created." }, 201);
+  }
   if (url.pathname.endsWith("/recover")) return json(route, {});
   if (url.pathname.endsWith("/logout")) {
     signouts++;
@@ -152,7 +179,7 @@ await page.route(env.VITE_SUPABASE_URL + "/**", async (route) => {
   }
   if (url.pathname.endsWith("/rpc/call")) {
     const op = req.postDataJSON().p_operation;
-    if (op === "context") return json(route, staff);
+    if (op === "context") return json(route, signingInAsVolunteer ? createdVolunteer : staff);
     if (op === "snapshot") {
       snapshots++;
       if (level !== "aal2")
@@ -164,7 +191,8 @@ await page.route(env.VITE_SUPABASE_URL + "/**", async (route) => {
       return json(route, {
         teams: [],
         claims: [],
-        staff: [staff],
+        staff: signingInAsVolunteer ? [createdVolunteer] : [staff, ...(createdVolunteer ? [createdVolunteer] : [])],
+        activeDay: 1,
         schedules: [],
         audit: [],
         serverTime: new Date().toISOString(),
@@ -173,7 +201,7 @@ await page.route(env.VITE_SUPABASE_URL + "/**", async (route) => {
   }
   throw new Error("Unmocked request: " + url.pathname);
 });
-await page.getByLabel("Email", { exact: true }).fill("ui-test@example.invalid");
+await page.getByLabel("Username or email", { exact: true }).fill("ui-test@example.invalid");
 await page.getByLabel("Password", { exact: true }).fill("Test-only-password");
 await page.getByRole("button", { name: "Sign in", exact: true }).click();
 await expect(
@@ -201,6 +229,16 @@ await expect(
   page.getByRole("heading", { name: "Event Overview", exact: true }),
 ).toBeVisible();
 await page.setViewportSize({ width: 1440, height: 1000 });
+await page.getByRole("button", { name: "Volunteers", exact: true }).click();
+await page.getByRole("button", { name: "Add volunteer" }).click();
+const newVolunteer = page.getByRole("dialog");
+await newVolunteer.getByLabel("Username", { exact: true }).fill("Entry_Lead");
+await newVolunteer.getByLabel("Display name").fill("QR Test Volunteer");
+await newVolunteer.getByLabel("Password", { exact: true }).fill("Mock-volunteer-password");
+await newVolunteer.getByLabel("Checkpoint").selectOption("entry");
+await newVolunteer.getByRole("button", { name: "Create volunteer" }).click();
+await expect(page.getByRole("heading", { name: "QR Test Volunteer" })).toBeVisible();
+await expect(page.getByText("entry_lead", { exact: true })).toBeVisible();
 await page.getByRole("button", { name: "Sign out", exact: true }).click();
 await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
 expect(signouts).toBe(1);
@@ -247,6 +285,12 @@ await page.getByRole("button", { name: "Save password" }).click();
 await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
 expect(updates).toBe(1);
 expect(signouts).toBe(2);
+
+signingInAsVolunteer = true;
+await page.getByLabel("Username or email", { exact: true }).fill("ENTRY_LEAD");
+await page.getByLabel("Password", { exact: true }).fill("Mock-volunteer-password");
+await page.getByRole("button", { name: "Sign in", exact: true }).click();
+await expect(page.getByRole("heading", { name: "Entry Check-in", exact: true })).toBeVisible();
 expect(errors).toEqual([]);
 await browser.close();
 console.log(

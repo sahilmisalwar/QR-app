@@ -44,6 +44,11 @@ import type {
 import { modes, labels, categories, formatTime } from "../lib/types";
 import { BrandHeader, ModeIcon, Modal, downloadFile } from "./shared";
 import { csvCell, parseRoster } from "../lib/csv";
+import {
+  usernameHelp,
+  usernameInputPattern,
+  validVolunteerPassword,
+} from "../../supabase/functions/_shared/volunteer-credentials";
 
 type Page =
   | "overview"
@@ -60,6 +65,7 @@ type Dialog =
   | { type: "void"; claim: Claim }
   | { type: "schedule"; schedule: Schedule }
   | { type: "staff"; staff: Staff }
+  | { type: "newVolunteer" }
   | { type: "import"; teams: Array<Omit<Team, "id">> }
   | { type: "help" }
   | null;
@@ -232,7 +238,9 @@ function HistoryTable({
 
 export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
   const [page, setPage] = useState<Page>("overview");
-  const [day, setDay] = useState(1);
+  const activeDay = snapshot.activeDay ?? 1;
+  const [viewDay, setDay] = useState<number | null>(null);
+  const day = viewDay ?? activeDay;
   const [selectedCheckpoint, setSelectedCheckpoint] = useState<Mode>("lunch");
   const [category, setCategory] = useState("all");
   const [modeFilter, setModeFilter] = useState("all");
@@ -401,6 +409,35 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
       );
     }, "Export downloaded");
   }
+  async function downloadPasses() {
+    await run(async () => {
+      const passes = await gateway.getPasses();
+      const { zip } = await import("fflate");
+      const files: Record<string, Uint8Array> = {};
+      for (const { code, token } of passes) {
+        const image = await QR.toDataURL(token, {
+          width: 360,
+          margin: 2,
+          errorCorrectionLevel: "M",
+        });
+        const bytes = Uint8Array.from(atob(image.split(",")[1]), (byte) =>
+          byte.charCodeAt(0),
+        );
+        files[`${encodeURIComponent(code)}-QR.png`] = bytes;
+      }
+      const archive = await new Promise<Uint8Array>((resolve, reject) => {
+        zip(files, { level: 0 }, (error, data) =>
+          error ? reject(error) : resolve(data),
+        );
+      });
+      downloadFile(
+        "RIH-Team-QR-Passes.zip",
+        new Uint8Array(archive),
+        "application/zip",
+      );
+    }, "Team QR passes downloaded");
+  }
+
   async function readImport(file?: File) {
     if (!file) return;
     try {
@@ -506,14 +543,18 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
           <div className="filter-toolbar">
             <div className="filter">
               <CalendarDays size={19} />
-              <label htmlFor="event-day">Event Day</label>
+              <label htmlFor="event-day">Viewing day</label>
               <select
                 id="event-day"
                 value={day}
                 onChange={(e) => setDay(Number(e.target.value))}
               >
-                <option value={1}>Day 1</option>
-                <option value={2}>Day 2</option>
+                <option value={1}>
+                  Day 1{activeDay === 1 ? " · Active" : ""}
+                </option>
+                <option value={2}>
+                  Day 2{activeDay === 2 ? " · Active" : ""}
+                </option>
               </select>
             </div>
             <div className="filter">
@@ -827,6 +868,17 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 </p>
               </div>
               <div className="button-row">
+                {page === "passes" && (
+                  <button
+                    className="button primary"
+                    disabled={
+                      busy || !snapshot.teams.some((team) => team.active)
+                    }
+                    onClick={() => void downloadPasses()}
+                  >
+                    <Download size={16} /> Download all team QR passes
+                  </button>
+                )}
                 {page === "teams" && (
                   <>
                     <label className="button upload-label">
@@ -1082,12 +1134,18 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
             <section className="panel section-toolbar">
               <div>
                 <h2>Volunteer assignments</h2>
-                <p>Each volunteer is locked to one event day and checkpoint.</p>
+                <p>
+                  Volunteers scan at their assigned checkpoint on the active
+                  event day.
+                </p>
               </div>
-              <span className="security-pill">
-                <LockKeyhole size={16} />
-                Assigned access
-              </span>
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() => setDialog({ type: "newVolunteer" })}
+              >
+                <Plus size={16} /> Add volunteer
+              </button>
             </section>
             <div className="staff-grid">
               {snapshot.staff
@@ -1107,7 +1165,12 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                       </span>
                     </div>
                     <h2>{s.name}</h2>
-                    <p>Volunteer · Day {s.day}</p>
+                    {s.username && (
+                      <p>
+                        Username <strong>{s.username}</strong>
+                      </p>
+                    )}
+                    <p>Volunteer · Day {activeDay} active</p>
                     <Badge mode={s.mode} />
                     <div className="staff-card-bottom">
                       <span>
@@ -1124,14 +1187,38 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                   </section>
                 ))}
             </div>
-            <p className="panel-note">
-              Provision staff accounts through your Supabase administrator. This
-              screen manages existing event assignments.
-            </p>
           </>
         )}
         {page === "operations" && (
           <>
+            <section className="panel active-day-panel">
+              <div>
+                <h2>Day {activeDay} is active</h2>
+                <p className="muted">
+                  This day controls all volunteer scanners. Use Viewing day to
+                  edit either day's hours or view past records.
+                </p>
+              </div>
+              <button
+                className="button primary"
+                disabled={busy}
+                onClick={() => {
+                  const nextDay = activeDay === 1 ? 2 : 1;
+                  if (
+                    !window.confirm(
+                      `Switch all volunteer scanners to Day ${nextDay}?`,
+                    )
+                  )
+                    return;
+                  void run(async () => {
+                    await gateway.setActiveDay(nextDay);
+                    setDay(null);
+                  }, `Day ${nextDay} is now active`);
+                }}
+              >
+                Switch to Day {activeDay === 1 ? 2 : 1}
+              </button>
+            </section>
             <div className="operations-grid">
               <section className="panel">
                 <div className="panel-heading">
@@ -1144,24 +1231,45 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 <p className="muted">
                   Server time controls each service window.
                 </p>
-                {snapshot.schedules
-                  .filter((s) => s.day === day)
+                {modes
+                  .map(
+                    (mode) =>
+                      snapshot.schedules.find(
+                        (item) => item.day === day && item.mode === mode,
+                      ) ?? {
+                        id: "",
+                        day,
+                        mode,
+                        opens: "",
+                        closes: "",
+                        enabled: true,
+                        revision: 0,
+                      },
+                  )
                   .map((s) => (
-                    <div className="schedule-row" key={s.id}>
+                    <div className="schedule-row" key={s.mode}>
                       <span className={`stat-icon ${s.mode}`}>
                         <ModeIcon mode={s.mode} />
                       </span>
                       <div>
                         <strong>{labels[s.mode]} Check-in</strong>
                         <small>
-                          {formatTime(s.opens)} – {formatTime(s.closes)} IST
+                          {s.id
+                            ? `${formatTime(s.opens)} – ${formatTime(s.closes)} IST`
+                            : "No hours set"}
                         </small>
                         <small>All team categories</small>
                       </div>
                       <span
-                        className={s.enabled ? "status-enabled" : "status-void"}
+                        className={
+                          s.id && s.enabled ? "status-enabled" : "status-void"
+                        }
                       >
-                        {s.enabled ? "Enabled" : "Closed"}
+                        {!s.id
+                          ? "Unconfigured"
+                          : s.enabled
+                            ? "Enabled"
+                            : "Closed"}
                       </span>
                       <button
                         className="text-button"
@@ -1169,7 +1277,7 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                           setDialog({ type: "schedule", schedule: s })
                         }
                       >
-                        Edit
+                        {s.id ? "Edit" : "Set hours"}
                       </button>
                     </div>
                   ))}
@@ -1264,7 +1372,7 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 {
                   kind: "claims" as const,
                   title: "Check-in report",
-                  text: "Entry and meal confirmations, reversals and operator records for your selected filters.",
+                  text: `Day ${day} · Check-ins, reversals and the volunteer who scanned each submission.`,
                   icon: FileCheck2,
                 },
                 {
@@ -1454,12 +1562,16 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 : dialog.type === "void"
                   ? "Correct a check-in"
                   : dialog.type === "schedule"
-                    ? "Edit checkpoint window"
-                    : dialog.type === "staff"
-                      ? "Manage assignment"
-                      : dialog.type === "import"
-                        ? "Review roster import"
-                        : "Your event workspace"
+                    ? dialog.schedule.id
+                      ? "Edit checkpoint window"
+                      : "Set checkpoint hours"
+                    : dialog.type === "newVolunteer"
+                      ? "Add volunteer"
+                      : dialog.type === "staff"
+                        ? "Manage assignment"
+                        : dialog.type === "import"
+                          ? "Review roster import"
+                          : "Your event workspace"
           }
           onClose={() => {
             if (!busy) setDialog(null);
@@ -1697,11 +1809,15 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 <input
                   name="opens"
                   type="datetime-local"
-                  defaultValue={new Date(
-                    new Date(dialog.schedule.opens).getTime() + 19800000,
-                  )
-                    .toISOString()
-                    .slice(0, 16)}
+                  defaultValue={
+                    dialog.schedule.opens
+                      ? new Date(
+                          new Date(dialog.schedule.opens).getTime() + 19800000,
+                        )
+                          .toISOString()
+                          .slice(0, 16)
+                      : ""
+                  }
                   required
                 />
               </label>
@@ -1710,11 +1826,15 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 <input
                   name="closes"
                   type="datetime-local"
-                  defaultValue={new Date(
-                    new Date(dialog.schedule.closes).getTime() + 19800000,
-                  )
-                    .toISOString()
-                    .slice(0, 16)}
+                  defaultValue={
+                    dialog.schedule.closes
+                      ? new Date(
+                          new Date(dialog.schedule.closes).getTime() + 19800000,
+                        )
+                          .toISOString()
+                          .slice(0, 16)
+                      : ""
+                  }
                   required
                 />
               </label>
@@ -1736,6 +1856,80 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
               </button>
             </form>
           )}
+          {dialog.type === "newVolunteer" && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                const form = new FormData(event.currentTarget);
+                const password = String(form.get("password"));
+                if (!validVolunteerPassword(password)) {
+                  setError(
+                    "Use a password of at least 12 characters and up to 72 UTF-8 bytes.",
+                  );
+                  return;
+                }
+                void run(async () => {
+                  await gateway.createVolunteer({
+                    username: String(form.get("username")),
+                    password,
+                    name: String(form.get("name")),
+                    mode: form.get("mode") as Mode,
+                  });
+                  setDialog(null);
+                }, "Volunteer added");
+              }}
+            >
+              <label>
+                Username
+                <input
+                  name="username"
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  required
+                  pattern={usernameInputPattern}
+                  maxLength={32}
+                  aria-describedby="volunteer-username-help"
+                />
+              </label>
+              <p className="form-note" id="volunteer-username-help">
+                {usernameHelp}
+              </p>
+              <label>
+                Display name <small>Optional</small>
+                <input name="name" autoComplete="off" maxLength={120} />
+              </label>
+              <label>
+                Password
+                <input
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={12}
+                  maxLength={72}
+                  required
+                />
+              </label>
+              <label>
+                Checkpoint
+                <select name="mode" defaultValue="entry">
+                  {modes.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {labels[mode]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="form-note">
+                {gateway.kind === "demo"
+                  ? "This rehearsal adds an assignment for preview. It does not store sign-in passwords."
+                  : "Give the username and password directly to the volunteer. The password is shown only while you enter it."}
+              </p>
+              <button className="button primary" disabled={busy}>
+                {busy ? "Creating account…" : "Create volunteer"}
+              </button>
+            </form>
+          )}
           {dialog.type === "staff" && (
             <form
               onSubmit={(e) => {
@@ -1744,7 +1938,6 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 void run(async () => {
                   await gateway.assignStaff({
                     ...dialog.staff,
-                    day: Number(f.get("day")),
                     mode: f.get("mode") as Mode,
                     active: f.get("active") === "on",
                   });
@@ -1753,13 +1946,6 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
               }}
             >
               <p>{dialog.staff.name}</p>
-              <label>
-                Event day
-                <select name="day" defaultValue={dialog.staff.day}>
-                  <option value={1}>Day 1</option>
-                  <option value={2}>Day 2</option>
-                </select>
-              </label>
               <label>
                 Checkpoint
                 <select name="mode" defaultValue={dialog.staff.mode}>
@@ -1779,8 +1965,9 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 Allow access
               </label>
               <p className="form-note">
-                The volunteer can scan when the assigned checkpoint opens.
-                Assignment changes expire existing scan previews.
+                The volunteer follows the active day and can scan when the
+                assigned checkpoint opens. Assignment changes expire existing
+                scan previews.
               </p>
               <button className="button primary" disabled={busy}>
                 Save assignment

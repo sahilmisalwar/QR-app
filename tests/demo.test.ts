@@ -127,7 +127,7 @@ test("member selection, session binding and volunteer scope are enforced", async
     code: "FORBIDDEN",
   });
   await assert.rejects(volunteer.preview("RIH-DEMO-C-080", 2, "lunch"), {
-    code: "FORBIDDEN",
+    code: "CONTEXT_CHANGED",
   });
   await assert.rejects(volunteer.getPass("demo-C-080"), { code: "FORBIDDEN" });
   await assert.rejects(volunteer.exportData(), { code: "FORBIDDEN" });

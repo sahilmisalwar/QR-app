@@ -37,7 +37,7 @@ before(async () => {
     create role authenticated;
     create schema auth;
     create schema vault;
-    create table auth.users(id uuid primary key);
+    create table auth.users(id uuid primary key, email text unique, raw_app_meta_data jsonb, raw_user_meta_data jsonb);
     create table auth.sessions(id uuid primary key, user_id uuid);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     create function auth.jwt() returns jsonb language sql stable as $$select current_setting('request.jwt.claims',true)::jsonb$$;
@@ -57,7 +57,10 @@ before(async () => {
     );
     await db.exec(sql);
   }
-  await db.query("insert into auth.users values ($1),($2)", [admin, volunteer]);
+  await db.query("insert into auth.users(id) values ($1),($2)", [
+    admin,
+    volunteer,
+  ]);
   await db.query("insert into auth.sessions values ($1,$2)", [session, admin]);
   await db.query(
     `insert into ops.events(id,name,active) values($1,'Test event',true)`,
@@ -266,4 +269,168 @@ test("roster import is atomic and preserves existing team and QR identity", asyn
   await call("import_teams", { teams: [valid] });
   assert.equal((await call("snapshot")).teams[0].id, teamId);
   assert.equal(await call("pass", { teamId }), token);
+});
+
+test("active day protects the switch, isolates windows and claims, and preserves receipts", async () => {
+  await actor(admin);
+  const day2Lunch = (await call("snapshot")).schedules.find(
+    (schedule: any) => schedule.day === 2 && schedule.mode === "lunch",
+  );
+  const staff = (await call("snapshot")).staff.find(
+    (person: any) => person.id === volunteer,
+  );
+  await call("assign", { staff: { ...staff, mode: "lunch" } });
+  await call("save_team", {
+    team: {
+      code: "DAY-TEST",
+      name: "Switch Test",
+      college: "Test College",
+      category: "A",
+      members: ["One", "Two"],
+    },
+  });
+  const team = (await call("snapshot")).teams.find(
+    (item: any) => item.code === "DAY-TEST",
+  );
+  const passes = await call("batch_passes");
+  const pass = passes.find((item: any) => item.code === team.code).token;
+  assert.equal(pass, await call("pass", { teamId: team.id }));
+  await call("schedule", {
+    schedule: { ...day2Lunch, enabled: false },
+    reason: "Separate Day 2 window",
+  });
+
+  await actor(volunteer);
+  await assert.rejects(call("active_day", { day: 2 }), /FORBIDDEN/);
+  await assert.rejects(call("batch_passes"), /FORBIDDEN/);
+  const preview = await call("preview", { token: pass, day: 1, mode: "lunch" });
+  const requestId = crypto.randomUUID();
+  await call("confirm", {
+    previewId: preview.id,
+    requestId,
+    memberIndices: [0],
+  });
+  const stale = await call("preview", { token: pass, day: 1, mode: "lunch" });
+
+  await actor(admin, "aal1");
+  await assert.rejects(call("active_day", { day: 2 }), /MFA_REQUIRED/);
+  await actor(admin);
+  await call("active_day", { day: 2 });
+  await actor(volunteer);
+  const day2Snapshot = await call("snapshot");
+  assert.equal(day2Snapshot.activeDay, 2);
+  assert.equal(day2Snapshot.staff[0].day, 2);
+  assert.deepEqual(day2Snapshot.claims, []);
+  await assert.rejects(
+    call("preview", { token: pass, day: 2, mode: "lunch" }),
+    /WINDOW_CLOSED/,
+  );
+  await assert.rejects(
+    call("preview", { token: pass, day: 1, mode: "lunch" }),
+    /CONTEXT_CHANGED/,
+  );
+  assert.equal((await call("receipt", { requestId })).claim.day, 1);
+
+  await actor(admin);
+  const fresh = (await call("snapshot")).schedules.find(
+    (item: any) => item.id === day2Lunch.id,
+  );
+  await call("schedule", {
+    schedule: { ...fresh, enabled: true },
+    reason: "Open Day 2 lunch",
+  });
+  await actor(volunteer);
+  const day2 = await call("preview", { token: pass, day: 2, mode: "lunch" });
+  assert.deepEqual(day2.checkedMemberIndices, []);
+  assert.equal(
+    (
+      await call("confirm", {
+        previewId: day2.id,
+        requestId: crypto.randomUUID(),
+        memberIndices: [0],
+      })
+    ).claim.day,
+    2,
+  );
+
+  await actor(admin);
+  const reports = (await call("export")).claims.filter(
+    (claim: any) => claim.teamId === team.id,
+  );
+  assert.deepEqual(reports.map((claim: any) => claim.day).sort(), [1, 2]);
+  await call("active_day", { day: 1 });
+  await actor(volunteer);
+  await assert.rejects(
+    call("confirm", {
+      previewId: stale.id,
+      requestId: crypto.randomUUID(),
+      memberIndices: [1],
+    }),
+    /CONTEXT_CHANGED/,
+  );
+});
+
+test("trusted Auth provisioning creates only a volunteer and rolls back on assignment failure", async () => {
+  const assignedId = "20000000-0000-0000-0000-000000000043";
+  const input = {
+    eventId: event,
+    creatorId: admin,
+    username: "entry_lead",
+    name: "Entry Lead",
+    mode: "entry",
+    role: "admin",
+  };
+  const email = `entry_lead@${event}.volunteers.invalid`;
+  await db.exec("reset role");
+  await db.query(
+    "insert into auth.users(id,email,raw_app_meta_data) values ($1,$2,$3)",
+    [assignedId, email, JSON.stringify({ rih_volunteer: input })],
+  );
+  await actor(assignedId, "aal1");
+  const created = await call("context");
+  assert.equal(created.role, "volunteer");
+  assert.equal(created.mode, "entry");
+  assert.equal(created.username, "entry_lead");
+
+  await db.exec("reset role");
+  const rejectedId = crypto.randomUUID();
+  await assert.rejects(
+    db.query(
+      "insert into auth.users(id,email,raw_app_meta_data) values ($1,$2,$3)",
+      [
+        rejectedId,
+        `bad_creator@${event}.volunteers.invalid`,
+        JSON.stringify({
+          rih_volunteer: {
+            ...input,
+            username: "bad_creator",
+            creatorId: assignedId,
+          },
+        }),
+      ],
+    ),
+    /active administrator/,
+  );
+  assert.equal(
+    (await db.query("select id from auth.users where id=$1", [rejectedId])).rows
+      .length,
+    0,
+  );
+
+  const untrusted = crypto.randomUUID();
+  await db.query(
+    "insert into auth.users(id,raw_user_meta_data) values ($1,$2)",
+    [untrusted, JSON.stringify({ rih_volunteer: input })],
+  );
+  await actor(untrusted, "aal2");
+  await assert.rejects(call("context"), /FORBIDDEN/);
+  await actor(admin);
+  const audit = (await call("snapshot")).audit;
+  assert.ok(
+    audit.some(
+      (entry: any) =>
+        entry.action === "Volunteer created" &&
+        entry.detail.includes("entry_lead"),
+    ),
+  );
 });

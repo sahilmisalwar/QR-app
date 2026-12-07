@@ -49,6 +49,10 @@ PGlite tests mock Auth and Vault for transactional validation. Hosted transactio
 
 Email recovery is disabled in the app until verified. Supabase's default email service only sends to project-team addresses; the app administrator's email differs from the project owner's email. Configure custom SMTP, add the actual HTTPS app origin to Auth redirect URLs, test a complete reset flow and only then set `VITE_EMAIL_RECOVERY_ENABLED=true`. See [Supabase SMTP guidance](https://supabase.com/docs/guides/auth/auth-smtp).
 
+## Username-based volunteers
+
+Apply the active-day and volunteer-username migrations before deploying the `create-volunteer` Edge Function and publishing the matching frontend. The function validates the signed-in administrator and their MFA level before using the server-side Auth Admin API. The Auth insert trigger creates the volunteer's checkpoint assignment in the same transaction. Volunteers sign in using the username the organizer sets in **Volunteers → Add volunteer**. The app maps it to an event-specific internal Auth identity and sends no email. Existing email logins still work.
+
 ## Backups and retention
 
 CSV download is an operational report. Use the organization's Supabase backup or an encrypted logical dump with documented Auth and Vault recovery. Test a restore outside production and verify claims, revocations and staff access. Agree retention for participant names, paper incident logs, audit and pass records. Rotate or retire event access after final reconciliation.

@@ -1,6 +1,11 @@
 import { confirmedMembers } from "./attendance";
 import { randomId } from "./id";
 import { AppError, modes } from "./types";
+import {
+  normalizeUsername,
+  validVolunteerUsername,
+  validVolunteerPassword,
+} from "../../supabase/functions/_shared/volunteer-credentials";
 import type {
   Audit,
   Category,
@@ -32,6 +37,7 @@ type StoredPreview = Preview & {
 type StoredReceipt = { fingerprint: string; receipt: Receipt };
 type Token = { value: string; version: number; revoked: string[] };
 type State = {
+  activeDay?: number;
   teams: Team[];
   claims: Claim[];
   staff: Staff[];
@@ -207,6 +213,7 @@ function makeSeed(now: number): State {
     claim.at = new Date(now - (offset + 1) * 60000).toISOString();
   }
   return {
+    activeDay: 1,
     teams,
     claims,
     staff,
@@ -277,22 +284,30 @@ function requireActor(
       "FORBIDDEN",
       "This action requires an event administrator.",
     );
-  return actor;
+  return { ...actor, day: state.activeDay ?? 1 };
 }
 
-function requireStation(actor: Staff, day: number, mode: Mode) {
+function requireStation(
+  actor: Staff,
+  day: number,
+  mode: Mode,
+  receipt = false,
+) {
+  if (!receipt && day !== actor.day)
+    throw new AppError(
+      "CONTEXT_CHANGED",
+      `The active event day changed. Scan again on Day ${actor.day}.`,
+    );
+
   if (!modes.includes(mode) || ![1, 2].includes(day))
     throw new AppError(
       "INVALID_CONTEXT",
       "Choose a valid event day and checkpoint.",
     );
-  if (
-    actor.role === "volunteer" &&
-    (actor.day !== day || actor.mode !== mode)
-  ) {
+  if (actor.role === "volunteer" && actor.mode !== mode) {
     throw new AppError(
       "FORBIDDEN",
-      "Your account is locked to its assigned day and checkpoint.",
+      "Your account is locked to its assigned checkpoint.",
     );
   }
 }
@@ -363,6 +378,7 @@ function effectiveReceipt(state: State, receipt: Receipt): Receipt {
 function snapshotFor(state: State, actor: Staff, now: number): Snapshot {
   const admin = actor.role === "admin";
   return {
+    activeDay: state.activeDay ?? 1,
     teams: admin
       ? state.teams
       : state.teams.map((team) => ({
@@ -573,7 +589,7 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
             "ACCOUNT_DISABLED",
             "This rehearsal account has been disabled by an administrator.",
           );
-        return person;
+        return { ...person, day: state.activeDay ?? 1 };
       });
       storage().setItem(
         SESSION_KEY,
@@ -677,6 +693,7 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
             actor,
             prior.receipt.claim.day,
             prior.receipt.claim.mode,
+            true,
           );
           return effectiveReceipt(state, prior.receipt);
         }
@@ -821,6 +838,7 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
           actor,
           stored.receipt.claim.day,
           stored.receipt.claim.mode,
+          true,
         );
         return effectiveReceipt(state, stored.receipt);
       });
@@ -938,15 +956,24 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
         const explanation = reasonText(reason);
         const existing = state.schedules.find((item) => item.id === input.id);
         if (
-          !existing ||
-          existing.day !== input.day ||
-          existing.mode !== input.mode
+          !modes.includes(input.mode) ||
+          ![1, 2].includes(input.day) ||
+          (input.id &&
+            (!existing ||
+              existing.day !== input.day ||
+              existing.mode !== input.mode))
         )
           throw new AppError(
             "INVALID_SCHEDULE",
-            "The event day and checkpoint identity cannot be changed.",
+            "Choose a valid day and checkpoint.",
           );
-        if (input.revision !== existing.revision)
+        if (
+          (existing && input.revision !== existing.revision) ||
+          (!input.id &&
+            state.schedules.some(
+              (item) => item.day === input.day && item.mode === input.mode,
+            ))
+        )
           throw new AppError(
             "CONFLICT",
             "This schedule was edited elsewhere. Refresh before saving.",
@@ -960,14 +987,93 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
             "INVALID_SCHEDULE",
             "The closing time must be after the opening time.",
           );
-        Object.assign(existing, input, {
-          revision: existing.revision + 1,
-        });
+        if (existing)
+          Object.assign(existing, input, { revision: existing.revision + 1 });
+        else state.schedules.push({ ...input, id: randomId(), revision: 1 });
         addAudit(
           state,
           actor,
           "Schedule updated",
           `Day ${input.day} · ${input.mode} · ${explanation}`,
+          now(),
+        );
+      });
+    },
+    async setActiveDay(day) {
+      return transaction((state) => {
+        const actor = requireActor(state, getSession(), true);
+        if (![1, 2].includes(day))
+          throw new AppError("INVALID_INPUT", "Choose Day 1 or Day 2.");
+        if (day === actor.day) return;
+        state.activeDay = day;
+        for (const schedule of state.schedules) schedule.revision++;
+        addAudit(
+          state,
+          actor,
+          "Active day changed",
+          `Day ${actor.day} to Day ${day}`,
+          now(),
+        );
+      });
+    },
+    async getPasses() {
+      return transaction((state) => {
+        const actor = requireActor(state, getSession(), true);
+        const passes = state.teams
+          .filter((team) => team.active)
+          .map(({ code, id }) => ({
+            code,
+            token: state.tokens[id].value,
+          }));
+        addAudit(
+          state,
+          actor,
+          "Passes downloaded",
+          `Downloaded ${passes.length} active team passes`,
+          now(),
+        );
+        return passes;
+      });
+    },
+    async createVolunteer(input) {
+      return transaction((state) => {
+        const actor = requireActor(state, getSession(), true);
+        const username = normalizeUsername(input.username);
+        if (
+          !validVolunteerUsername(username) ||
+          !validVolunteerPassword(input.password)
+        )
+          throw new AppError(
+            "INVALID_INPUT",
+            "Enter a valid username and password.",
+          );
+        const name = input.name.trim() || username;
+        if (name.length > 120 || !modes.includes(input.mode))
+          throw new AppError(
+            "INVALID_INPUT",
+            "Enter a valid display name and checkpoint.",
+          );
+        if (state.staff.some((person) => person.username === username))
+          throw new AppError(
+            "USERNAME_TAKEN",
+            "That username is already taken.",
+          );
+        const volunteer: Staff = {
+          id: randomId(),
+          username,
+          name,
+          role: "volunteer",
+          mode: input.mode,
+          day: actor.day,
+          active: true,
+        };
+        state.staff.push(volunteer);
+        state.assignmentRevisions[volunteer.id] = 1;
+        addAudit(
+          state,
+          actor,
+          "Volunteer created",
+          `${username} assigned to ${input.mode}`,
           now(),
         );
       });
@@ -985,13 +1091,12 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
             "FORBIDDEN",
             "Only existing volunteer assignments can be changed here.",
           );
-        if (!modes.includes(input.mode) || ![1, 2].includes(input.day))
+        if (!modes.includes(input.mode))
           throw new AppError(
             "INVALID_ASSIGNMENT",
             "Choose a valid event day and checkpoint.",
           );
         existing.mode = input.mode;
-        existing.day = input.day;
         existing.active = input.active;
         state.assignmentRevisions[existing.id] =
           (state.assignmentRevisions[existing.id] ?? 1) + 1;
@@ -999,7 +1104,7 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
           state,
           actor,
           "Volunteer assignment updated",
-          `${existing.name} · Day ${input.day} · ${input.mode}${input.active ? "" : " · disabled"}`,
+          `${existing.name} · ${input.mode}${input.active ? "" : " · disabled"}`,
           now(),
         );
       });

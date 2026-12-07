@@ -708,3 +708,14 @@
   color: #ffe1a3;
   background: #ffffff12;
 }
+
+.active-day-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.active-day-panel h2 { margin: 0 0 5px; }
+.active-day-panel p { max-width: 48ch; margin: 0; }

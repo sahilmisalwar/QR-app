@@ -122,7 +122,7 @@ function Workspace({ gateway }: { gateway: Gateway }) {
     };
   }, [userId, refresh, needsVerification, recovering]);
   async function login(
-    email: string,
+    identifier: string,
     password: string,
     role?: Role,
     mode?: Mode,
@@ -135,7 +135,7 @@ function Workspace({ gateway }: { gateway: Gateway }) {
       setUser(
         role
           ? await gateway.demoLogin(role, mode)
-          : await gateway.login(email, password),
+          : await gateway.login(identifier, password),
       );
     } catch (e) {
       setError((e as Error).message);
@@ -277,11 +277,13 @@ function Workspace({ gateway }: { gateway: Gateway }) {
                     }}
                   >
                     <label>
-                      Email
+                      {resetForm ? "Email" : "Username or email"}
                       <input
-                        type="email"
+                        type={resetForm ? "email" : "text"}
                         name="email"
                         autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
                         required
                       />
                     </label>
