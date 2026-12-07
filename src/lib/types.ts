@@ -24,8 +24,27 @@ export interface Team {
   college: string;
   category: Category;
   members: string[];
+  email?: string | null;
   memberCount?: number;
   active: boolean;
+}
+export type PassEmailStatus =
+  | "missing"
+  | "ready"
+  | "sending"
+  | "sent"
+  | "failed"
+  | "unknown"
+  | "review"
+  | "changed";
+export interface PassEmailRecipient {
+  id: string;
+  code: string;
+  name: string;
+  email: string | null;
+  passVersion: number;
+  detail?: string | null;
+  status: PassEmailStatus;
 }
 export interface Claim {
   id: string;
@@ -103,6 +122,11 @@ export interface Gateway {
   importTeams(teams: Array<Omit<Team, "id">>): Promise<void>;
   getPass(teamId: string): Promise<string>;
   getPasses(): Promise<Array<{ code: string; token: string }>>;
+  getPassEmailRecipients(teamId?: string): Promise<PassEmailRecipient[]>;
+  getPassEmailSettings(): Promise<{ configured: boolean }>;
+  sendPassEmail(
+    recipient: PassEmailRecipient,
+  ): Promise<{ status: PassEmailStatus; stopMessage?: string }>;
   rotatePass(teamId: string, reason: string): Promise<string>;
   voidClaim(claimId: string, reason: string): Promise<void>;
   saveSchedule(schedule: Schedule, reason: string): Promise<void>;

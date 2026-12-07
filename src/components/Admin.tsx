@@ -21,6 +21,7 @@ import {
   FileCheck2,
   RotateCcw,
   LockKeyhole,
+  Mail,
   CalendarDays,
   LogOut,
   Check,
@@ -44,6 +45,8 @@ import type {
 import { modes, labels, categories, formatTime } from "../lib/types";
 import { BrandHeader, ModeIcon, Modal, downloadFile } from "./shared";
 import { csvCell, parseRoster } from "../lib/csv";
+import { PassEmailPanel } from "./PassEmailPanel";
+import { validTeamEmail } from "../lib/team-email";
 import {
   usernameHelp,
   usernameInputPattern,
@@ -62,6 +65,7 @@ type Page =
 type Dialog =
   | { type: "team"; team?: Team }
   | { type: "pass"; team: Team; token: string }
+  | { type: "passEmails" }
   | { type: "void"; claim: Claim }
   | { type: "schedule"; schedule: Schedule }
   | { type: "staff"; staff: Staff }
@@ -445,6 +449,15 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
       setDialog({ type: "import", teams: parseRoster(await file.text()) });
     } catch (e) {
       setError((e as Error).message);
+    }
+  }
+  async function editTeam(team: Team) {
+    setError("");
+    try {
+      const [recipient] = await gateway.getPassEmailRecipients(team.id);
+      setDialog({ type: "team", team: { ...team, email: recipient?.email } });
+    } catch (error) {
+      setError((error as Error).message);
     }
   }
   const quickActions = [
@@ -870,15 +883,24 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
               </div>
               <div className="button-row">
                 {page === "passes" && (
-                  <button
-                    className="button primary"
-                    disabled={
-                      busy || !snapshot.teams.some((team) => team.active)
-                    }
-                    onClick={() => void downloadPasses()}
-                  >
-                    <Download size={16} /> Download all team QR passes
-                  </button>
+                  <>
+                    <button
+                      className="button primary"
+                      disabled={
+                        busy || !snapshot.teams.some((team) => team.active)
+                      }
+                      onClick={() => void downloadPasses()}
+                    >
+                      <Download size={16} /> Download all team QR passes
+                    </button>
+                    <button
+                      className="button"
+                      disabled={busy}
+                      onClick={() => setDialog({ type: "passEmails" })}
+                    >
+                      <Mail size={16} /> Email team QR passes
+                    </button>
+                  </>
                 )}
                 {page === "teams" && (
                   <>
@@ -922,7 +944,7 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                   onClick={() =>
                     downloadFile(
                       "team-import-template.csv",
-                      "code,name,college,category,members\nA-351,Example Team,Example College,A,Member One|Member Two|Member Three|Member Four",
+                      "code,name,college,category,members,email\nA-351,Example Team,Example College,A,Member One|Member Two|Member Three|Member Four,leader@example.com",
                     )
                   }
                 >
@@ -1004,9 +1026,7 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                             <>
                               <button
                                 className="text-button"
-                                onClick={() =>
-                                  setDialog({ type: "team", team: t })
-                                }
+                                onClick={() => void editTeam(t)}
                               >
                                 Edit
                               </button>
@@ -1560,21 +1580,23 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 : "Add a team"
               : dialog.type === "pass"
                 ? "Team QR pass"
-                : dialog.type === "void"
-                  ? "Correct a check-in"
-                  : dialog.type === "schedule"
-                    ? dialog.schedule.id
-                      ? "Edit checkpoint window"
-                      : "Set checkpoint hours"
-                    : dialog.type === "newVolunteer"
-                      ? "Add volunteer"
-                      : dialog.type === "volunteerPassword"
-                        ? "Change volunteer password"
-                        : dialog.type === "staff"
-                          ? "Manage assignment"
-                          : dialog.type === "import"
-                            ? "Review roster import"
-                            : "Your event workspace"
+                : dialog.type === "passEmails"
+                  ? "Email team QR passes"
+                  : dialog.type === "void"
+                    ? "Correct a check-in"
+                    : dialog.type === "schedule"
+                      ? dialog.schedule.id
+                        ? "Edit checkpoint window"
+                        : "Set checkpoint hours"
+                      : dialog.type === "newVolunteer"
+                        ? "Add volunteer"
+                        : dialog.type === "volunteerPassword"
+                          ? "Change volunteer password"
+                          : dialog.type === "staff"
+                            ? "Manage assignment"
+                            : dialog.type === "import"
+                              ? "Review roster import"
+                              : "Your event workspace"
           }
           onClose={() => {
             if (!busy) setDialog(null);
@@ -1590,12 +1612,18 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
               onSubmit={(e) => {
                 e.preventDefault();
                 const f = new FormData(e.currentTarget);
+                const email = String(f.get("email")).trim();
+                if (email && !validTeamEmail(email)) {
+                  setError("Enter a valid team leader email address.");
+                  return;
+                }
                 void run(async () => {
                   await gateway.saveTeam({
                     id: dialog.team?.id,
                     code: String(f.get("code")).trim().toUpperCase(),
                     name: String(f.get("name")).trim(),
                     college: String(f.get("college")).trim(),
+                    email: email || null,
                     category: f.get("category") as Category,
                     members: String(f.get("members"))
                       .split("\n")
@@ -1651,6 +1679,15 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 />
               </label>
               <label>
+                Team leader email <small>Optional</small>
+                <input
+                  type="email"
+                  name="email"
+                  defaultValue={dialog.team?.email ?? ""}
+                  maxLength={254}
+                />
+              </label>
+              <label>
                 Members <small>One name per line</small>
                 <textarea
                   name="members"
@@ -1667,6 +1704,7 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
               </button>
             </form>
           )}
+          {dialog.type === "passEmails" && <PassEmailPanel gateway={gateway} />}
           {dialog.type === "pass" && (
             <div className="pass-content">
               <div className="print-pass">
@@ -2080,6 +2118,12 @@ export function Admin({ gateway, user, snapshot, refresh, onLogout }: Props) {
                 validation. Matching team codes update the existing roster and
                 keep check-in history.
               </p>
+              {dialog.teams.some((team) => team.email !== undefined) && (
+                <p>
+                  {dialog.teams.filter((team) => team.email).length} teams have
+                  a leader email.
+                </p>
+              )}
               <div className="import-preview">
                 {dialog.teams.slice(0, 8).map((t) => (
                   <div key={t.code}>

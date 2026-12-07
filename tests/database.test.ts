@@ -35,6 +35,7 @@ before(async () => {
   await db.exec(`
     create role anon;
     create role authenticated;
+    create role service_role;
     create schema auth;
     create schema vault;
     create table auth.users(id uuid primary key, email text unique, raw_app_meta_data jsonb, raw_user_meta_data jsonb,
@@ -493,4 +494,107 @@ test("only an MFA-verified admin can manage event volunteers", async () => {
   );
   await actor(volunteer);
   await assert.rejects(call("context"), /FORBIDDEN/);
+});
+
+test("QR email is admin-only, preserves old imports, and retries each pass safely", async () => {
+  await actor(admin);
+  const team = {
+    code: "EMAIL-TEST",
+    name: "Email Test",
+    college: "Test College",
+    category: "A",
+    members: ["One"],
+    active: true,
+    email: "team.leader+rih@example.com",
+  };
+  await call("save_team", { team });
+  await assert.rejects(
+    call("import_teams", { teams: [{ ...team, email: "bad-address" }] }),
+    /INVALID_EMAIL/,
+  );
+  const { email, ...oldFormat } = team;
+  await call("import_teams", { teams: [oldFormat] });
+  const readRecipients = async () =>
+    (
+      await db.query<{ rows: any[] }>(
+        "select api.pass_email_recipients($1::uuid) as rows",
+        [event],
+      )
+    ).rows[0].rows;
+  const picked = (await readRecipients()).find((row) => row.code === team.code);
+  assert.equal(picked.email, email);
+  assert.equal(picked.status, "ready");
+  assert.equal(
+    (await call("snapshot")).teams.find((row: any) => row.code === team.code)
+      .email,
+    undefined,
+  );
+
+  await actor(volunteer);
+  await assert.rejects(readRecipients(), /FORBIDDEN/);
+  const work = async (action: string, payload: object) =>
+    (
+      await db.query<{ result: any }>(
+        "select api.pass_email_worker($1,$2,$3,$4) as result",
+        [event, admin, action, JSON.stringify(payload)],
+      )
+    ).rows[0].result;
+  await assert.rejects(work("claim", {}), /permission denied/);
+  await db.exec("reset role");
+  await db.exec("set role service_role");
+  const selection = {
+    teamId: picked.id,
+    email,
+    passVersion: picked.passVersion,
+  };
+  assert.equal(
+    (await work("claim", { ...selection, email: "different@example.com" }))
+      .status,
+    "changed",
+  );
+  const first = await work("claim", selection);
+  assert.equal(first.status, "claimed");
+  assert.equal(first.email, email);
+  assert.ok(first.token);
+  assert.equal((await work("claim", selection)).status, "sending");
+  await work("finish", {
+    id: first.id,
+    attemptId: first.attemptId,
+    status: "failed",
+    detail: "quota reached",
+  });
+  const second = await work("claim", selection);
+  assert.equal(second.id, first.id);
+  assert.notEqual(second.attemptId, first.attemptId);
+  await assert.rejects(
+    work("finish", {
+      id: first.id,
+      attemptId: first.attemptId,
+      status: "failed",
+    }),
+    /CONTEXT_CHANGED/,
+  );
+  await work("finish", {
+    id: second.id,
+    attemptId: second.attemptId,
+    status: "sent",
+    providerId: "fake-provider-id",
+  });
+  assert.equal((await work("claim", selection)).status, "sent");
+
+  await actor(admin);
+  assert.equal(
+    (await readRecipients()).find((row) => row.id === picked.id).status,
+    "sent",
+  );
+  await call("rotate", { teamId: picked.id, reason: "Replaced test pass" });
+  assert.equal(
+    (await readRecipients()).find((row) => row.id === picked.id).status,
+    "ready",
+  );
+  await call("import_teams", { teams: [{ ...team, email: null }] });
+  assert.equal(
+    (await readRecipients()).find((row) => row.id === picked.id).status,
+    "missing",
+  );
 });

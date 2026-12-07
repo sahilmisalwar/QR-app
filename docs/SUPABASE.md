@@ -53,6 +53,14 @@ Email recovery is disabled in the app until verified. Supabase's default email s
 
 Apply the active-day and volunteer-username migrations before deploying the `create-volunteer` Edge Function and publishing the matching frontend. The function validates the signed-in administrator and their MFA level before using the server-side Auth Admin API. The Auth insert trigger creates the volunteer's checkpoint assignment in the same transaction. Volunteers sign in using the username the organizer sets in **Volunteers → Add volunteer**. The app maps it to an event-specific internal Auth identity and sends no email. Existing email logins still work.
 
+## Team QR email
+
+Apply the team-pass email migration and deploy the `send-team-pass` Edge Function with JWT verification enabled. Configure `RESEND_API_KEY` and `RIH_QR_EMAIL_FROM` as Edge Function secrets. The latter is a verified sender address such as `Rising India Hackathon <passes@your-domain.example>`. Keep the sending key on the server.
+
+The team CSV accepts an optional `email` column. With the column omitted, existing leader addresses are preserved during re-import. A blank cell in the column clears an existing address. Team emails are visible only in administrator workflows.
+
+In **QR Passes → Email team QR passes**, review the recipients and click **Send**. Keep the panel open or reopen it to resume. Successfully accepted messages are skipped for the same team, address, and QR version. A replaced QR or edited address becomes eligible for sending. If a result remains uncertain beyond the provider's deduplication window, check the provider before attempting another send. **Sent** means Resend accepted the message. See [Resend domains](https://resend.com/docs/dashboard/domains/introduction), [sending limits](https://resend.com/docs/knowledge-base/account-quotas-and-limits), and [idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys).
+
 ## Backups and retention
 
 CSV download is an operational report. Use the organization's Supabase backup or an encrypted logical dump with documented Auth and Vault recovery. Test a restore outside production and verify claims, revocations and staff access. Agree retention for participant names, paper incident logs, audit and pass records. Rotate or retire event access after final reconciliation.

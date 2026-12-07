@@ -1,7 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
 import { createAccountAccess } from "./account";
 import { AppError } from "./types";
-import type { Gateway, Staff, Snapshot, Preview, Receipt } from "./types";
+import type {
+  Gateway,
+  Staff,
+  Snapshot,
+  Preview,
+  Receipt,
+  PassEmailRecipient,
+  PassEmailStatus,
+} from "./types";
 import {
   normalizeUsername,
   validVolunteerUsername,
@@ -58,6 +66,21 @@ export function createSupabaseGateway(
       typeof result?.message === "string" && response?.status !== 404
         ? result.message
         : "Could not verify the volunteer account update. Check your connection and try again.",
+    );
+  }
+
+  async function passEmail<T>(body: object): Promise<T> {
+    const { data, error } = await client.functions.invoke<T>("send-team-pass", {
+      body: { ...body, eventId },
+    });
+    if (!error && data) return data;
+    const response = error?.context instanceof Response ? error.context : null;
+    const result = await response?.json().catch(() => null);
+    throw new AppError(
+      "PASS_EMAIL_FAILED",
+      typeof result?.message === "string" && response?.status !== 404
+        ? result.message
+        : "Could not verify the email service. Check your connection and reopen the recipients.",
     );
   }
 
@@ -121,6 +144,19 @@ export function createSupabaseGateway(
     getPass: (teamId) => call<string>("pass", { teamId }),
     getPasses: () =>
       call<Array<{ code: string; token: string }>>("batch_passes"),
+    getPassEmailRecipients: (teamId) =>
+      rpc<PassEmailRecipient[]>("pass_email_recipients", {
+        p_team: teamId ?? null,
+      }),
+    getPassEmailSettings: () =>
+      passEmail<{ configured: boolean }>({ action: "status" }),
+    sendPassEmail: ({ id, email, passVersion }) =>
+      passEmail<{ status: PassEmailStatus; stopMessage?: string }>({
+        action: "send",
+        teamId: id,
+        email,
+        passVersion,
+      }),
     rotatePass: (teamId, reason) => call<string>("rotate", { teamId, reason }),
     async voidClaim(claimId, reason) {
       await call("void", { claimId, reason });

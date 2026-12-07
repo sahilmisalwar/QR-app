@@ -1,4 +1,5 @@
 import type { Team, Category } from "./types";
+import { validTeamEmail } from "./team-email";
 export function csvCell(value: unknown): string {
   let text = String(value ?? "");
   if (/^[\s]*[=+@-]/.test(text)) text = "'" + text;
@@ -46,10 +47,16 @@ export function parseRoster(csv: string): Array<Omit<Team, "id">> {
       "Use the template columns code, name, college, category and members.",
     );
   const codes = new Set<string>();
+  const hasEmail = headers.includes("email");
   const teams = rows.map((cells, index) => {
     const get = (key: string) => cells[headers.indexOf(key)]?.trim() ?? "";
     const code = get("code").toUpperCase();
     const category = get("category").toUpperCase();
+    const email = get("email");
+    if (email && !validTeamEmail(email))
+      throw new Error(
+        `Row ${index + 2} has an invalid email for team ${code || "(missing ID)"}.`,
+      );
     if (
       !code ||
       !get("name") ||
@@ -66,6 +73,7 @@ export function parseRoster(csv: string): Array<Omit<Team, "id">> {
       name: get("name"),
       college: get("college"),
       category: category as Category,
+      ...(hasEmail ? { email: email || null } : {}),
       members: get("members")
         .split("|")
         .map((x) => x.trim())

@@ -71,6 +71,11 @@ let factor = false,
   updates = 0,
   signouts = 0;
 let createdVolunteer, signingInAsVolunteer = false;
+let sendAttempts = 0;
+const mailRecipients = [
+  {id: fid, code: "EMAIL-01", name: "Email preview team", email: "leader@example.test", passVersion: 1, status: "ready"},
+  {id: uid, code: "EMAIL-02", name: "Team without an email", email: null, passVersion: 1, status: "missing"},
+];
 const user = () => ({
   id: uid,
   email: "ui-test@example.invalid",
@@ -147,6 +152,15 @@ await page.route(env.VITE_SUPABASE_URL + "/**", async (route) => {
       mode: account.mode, day: 1, active: true,
     };
     return json(route, { message: "Volunteer account created." }, 201);
+  }
+  if (url.pathname.endsWith("/rpc/pass_email_recipients")) return json(route, mailRecipients);
+  if (url.pathname.endsWith("/send-team-pass")) {
+    const request = req.postDataJSON();
+    if (request.action === "status") return json(route, { configured: true });
+    expect(request).toMatchObject({ action: "send", teamId: fid, email: "leader@example.test", passVersion: 1 });
+    sendAttempts++;
+    mailRecipients[0].status = sendAttempts === 1 ? "failed" : "sent";
+    return json(route, { status: mailRecipients[0].status });
   }
   if (url.pathname.endsWith("/recover")) return json(route, {});
   if (url.pathname.endsWith("/logout")) {
@@ -236,6 +250,20 @@ await expect(
   page.getByRole("heading", { name: "Event Overview", exact: true }),
 ).toBeVisible();
 await page.setViewportSize({ width: 1440, height: 1000 });
+await page.getByRole("button", { name: "QR Passes", exact: true }).click();
+await page.getByRole("button", { name: "Email team QR passes", exact: true }).click();
+const emailPanel = page.getByRole("dialog", { name: "Email team QR passes" });
+await expect(emailPanel.getByText("leader@example.test", { exact: true })).toBeVisible();
+await expect(emailPanel.getByText("Missing email", { exact: true })).toBeVisible();
+expect(sendAttempts).toBe(0);
+const sendPasses = emailPanel.getByRole("button", { name: "Send 1 QR email", exact: true });
+await sendPasses.click();
+await expect(emailPanel.getByText("Failed", { exact: true })).toBeVisible();
+await sendPasses.click();
+await expect(emailPanel.getByText("Sent", { exact: true })).toBeVisible();
+expect(sendAttempts).toBe(2);
+await expect(emailPanel.getByRole("button", { name: /Send.*QR emails/ })).toBeDisabled();
+await emailPanel.getByRole("button", { name: "Close dialog" }).click();
 await page.getByRole("button", { name: "Volunteers", exact: true }).click();
 await page.getByRole("button", { name: "Add volunteer" }).click();
 const newVolunteer = page.getByRole("dialog");

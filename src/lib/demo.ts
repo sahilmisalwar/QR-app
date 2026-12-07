@@ -1,6 +1,7 @@
 import { confirmedMembers } from "./attendance";
 import { randomId } from "./id";
 import { AppError, modes } from "./types";
+import { validTeamEmail } from "./team-email";
 import {
   normalizeUsername,
   validVolunteerUsername,
@@ -383,6 +384,7 @@ function snapshotFor(state: State, actor: Staff, now: number): Snapshot {
       ? state.teams
       : state.teams.map((team) => ({
           ...team,
+          email: undefined,
           memberCount: team.members.length,
           members: [],
         })),
@@ -452,8 +454,15 @@ function saveTeamRecord(
     college: input.college.trim(),
     category: input.category,
     members: input.members.map((name) => name.trim()),
+    email:
+      input.email === undefined ? existing?.email : input.email?.trim() || null,
     active: input.active,
   };
+  if (team.email && !validTeamEmail(team.email))
+    throw new AppError(
+      "INVALID_EMAIL",
+      "Enter a valid team leader email address.",
+    );
   if (
     existing &&
     JSON.stringify(existing.members) !== JSON.stringify(team.members) &&
@@ -641,7 +650,7 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
         const complete = checkedMemberIndices.length === team.members.length;
         const preview: Preview = {
           id: randomId(),
-          team,
+          team: actor.role === "admin" ? team : { ...team, email: undefined },
           mode,
           day,
           expires: new Date(now() + 60000).toISOString(),
@@ -1015,6 +1024,30 @@ export function createDemoGateway(options: DemoOptions = {}): Gateway {
           now(),
         );
       });
+    },
+    async getPassEmailRecipients(teamId) {
+      return transaction((state) => {
+        requireActor(state, getSession(), true);
+        return state.teams
+          .filter((team) => team.active && (!teamId || team.id === teamId))
+          .map((team) => ({
+            id: team.id,
+            code: team.code,
+            name: team.name,
+            email: team.email ?? null,
+            passVersion: state.tokens[team.id]?.version ?? 0,
+            status: team.email ? ("ready" as const) : ("missing" as const),
+          }));
+      });
+    },
+    async getPassEmailSettings() {
+      return { configured: false };
+    },
+    async sendPassEmail() {
+      throw new AppError(
+        "DEMO_MODE",
+        "Email sending is unavailable in rehearsal.",
+      );
     },
     async getPasses() {
       return transaction((state) => {
