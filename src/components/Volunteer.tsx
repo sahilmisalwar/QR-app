@@ -94,6 +94,7 @@ export function Volunteer({
   const video = useRef<HTMLVideoElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const focusArea = useRef<HTMLDivElement>(null);
+  const stationScroll = useRef<HTMLDivElement>(null);
   const cameraControls = useRef<{ stop: () => void } | null>(null);
   const cameraGeneration = useRef(0);
   const decodeBusy = useRef(false);
@@ -414,295 +415,306 @@ export function Volunteer({
           ? "Verify your last action"
           : "Check-in result";
 
+  const stationHeader = (
+    <>
+      {gateway.kind === "demo" && (
+        <div className="v-demo">
+          LOCAL DEMO <span>Sample teams · day {day}</span>
+        </div>
+      )}
+      <BrandHeader />
+    </>
+  );
+
   return (
     <div className={`v-stage v-mode-${mode}`}>
-      <div className="v-app">
-        {gateway.kind === "demo" && (
-          <div className="v-demo">
-            LOCAL DEMO <span>Sample teams · day {day}</span>
-          </div>
-        )}
-        <BrandHeader />
+      <div className={screen === "home" ? "v-app v-station-shell" : "v-app"}>
         {screen === "home" ? (
           <>
-            <main className="v-main">
-              <header className="v-heading station-heading">
-                <div className="v-heading-icon">
-                  <CheckpointIcon size={29} />
-                </div>
-                <div>
-                  <p>Day {day} · Volunteer</p>
-                  <h1>
-                    {tab === "history"
-                      ? "Scan history"
-                      : tab === "profile"
-                        ? "My station"
-                        : `${label} Check-in`}
-                  </h1>
+            <div className="v-station-scroll" ref={stationScroll}>
+              {stationHeader}
+              <main className="v-main">
+                <header className="v-heading station-heading">
+                  <div className="v-heading-icon">
+                    <CheckpointIcon size={29} />
+                  </div>
+                  <div>
+                    <p>Day {day} · Volunteer</p>
+                    <h1>
+                      {tab === "history"
+                        ? "Scan history"
+                        : tab === "profile"
+                          ? "My station"
+                          : `${label} Check-in`}
+                    </h1>
+                    <span>
+                      {tab === "home"
+                        ? meal
+                          ? "Meal verification & access"
+                          : "Verify team passes and manage entry"
+                        : `Day ${day} · ${label} checkpoint`}
+                    </span>
+                  </div>
+                </header>
+                <div className="v-assigned-strip">
+                  <LockKeyhole size={16} />
                   <span>
-                    {tab === "home"
-                      ? meal
-                        ? "Meal verification & access"
-                        : "Verify team passes and manage entry"
-                      : `Day ${day} · ${label} checkpoint`}
+                    Assigned scanner <strong>{label}</strong>
                   </span>
+                  {status}
                 </div>
-              </header>
-              <div className="v-assigned-strip">
-                <LockKeyhole size={16} />
-                <span>
-                  Assigned scanner <strong>{label}</strong>
-                </span>
-                {status}
-              </div>
-              {tab === "home" && (
-                <>
-                  <section
-                    className="station-progress"
-                    aria-label={`${completed} of ${eligible.length} eligible teams checked in`}
-                  >
-                    <div className="station-progress-copy">
-                      <h2>{label} progress</h2>
-                      <div className="station-progress-count">
-                        {completed}
-                        <small> / {eligible.length}</small>
-                      </div>
-                      <p>Teams checked in</p>
-                    </div>
-                    <div
-                      className="station-progress-dial"
-                      role="progressbar"
-                      aria-label={`${label} completion`}
-                      aria-valuenow={percent}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
+                {tab === "home" && (
+                  <>
+                    <section
+                      className="station-progress"
+                      aria-label={`${completed} of ${eligible.length} eligible teams checked in`}
                     >
-                      <svg viewBox="0 0 100 100" aria-hidden="true">
-                        <circle
-                          className="station-dial-ticks"
-                          cx="50"
-                          cy="50"
-                          r="47"
-                          pathLength="100"
-                        />
-                        <circle
-                          className="station-dial-track"
-                          cx="50"
-                          cy="50"
-                          r="39"
-                        />
-                        {percent > 0 && (
+                      <div className="station-progress-copy">
+                        <h2>{label} progress</h2>
+                        <div className="station-progress-count">
+                          {completed}
+                          <small> / {eligible.length}</small>
+                        </div>
+                        <p>Teams checked in</p>
+                      </div>
+                      <div
+                        className="station-progress-dial"
+                        role="progressbar"
+                        aria-label={`${label} completion`}
+                        aria-valuenow={percent}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                      >
+                        <svg viewBox="0 0 100 100" aria-hidden="true">
                           <circle
-                            className="station-dial-fill"
+                            className="station-dial-ticks"
+                            cx="50"
+                            cy="50"
+                            r="47"
+                            pathLength="100"
+                          />
+                          <circle
+                            className="station-dial-track"
                             cx="50"
                             cy="50"
                             r="39"
-                            pathLength="100"
-                            strokeDasharray={`${percent} 100`}
                           />
-                        )}
-                      </svg>
-                      <strong>
-                        {percent}
-                        <small>%</small>
-                      </strong>
-                    </div>
-                    <div className="station-progress-remaining">
-                      <Clock3 size={15} aria-hidden="true" />
-                      <span>
+                          {percent > 0 && (
+                            <circle
+                              className="station-dial-fill"
+                              cx="50"
+                              cy="50"
+                              r="39"
+                              pathLength="100"
+                              strokeDasharray={`${percent} 100`}
+                            />
+                          )}
+                        </svg>
                         <strong>
-                          {Math.max(0, eligible.length - completed)}
-                        </strong>{" "}
-                        remaining
-                      </span>
-                    </div>
-                  </section>
-                  <button
-                    className="station-pass"
-                    onClick={openScanner}
-                    disabled={!online || !checkpointOpen}
-                    aria-labelledby="station-pass-title"
-                    aria-describedby="station-pass-instructions"
-                  >
-                    <span className="station-pass-stub" aria-hidden="true">
-                      <QrCode size={38} strokeWidth={1.8} />
-                    </span>
-                    <span className="station-pass-copy">
-                      <strong id="station-pass-title">
-                        {!online
-                          ? "Scanner offline"
-                          : checkpointOpen
-                            ? "Open Scanner"
-                            : "Checkpoint closed"}
-                      </strong>
-                      <span id="station-pass-instructions">
-                        {!online
-                          ? "Reconnect to scan a team pass."
-                          : checkpointOpen
-                            ? "Scan a pass and select the members present."
-                            : schedule?.enabled &&
-                                serverTime < Date.parse(schedule.opens)
-                              ? `Opens at ${formatTime(schedule.opens)} IST.`
-                              : `Scanning is closed for Day ${day}.`}
-                      </span>
-                    </span>
-                    <span className="station-pass-arrow" aria-hidden="true">
-                      <ArrowRight size={20} />
-                    </span>
-                  </button>
-                  <section className="v-last-card">
-                    <span className="v-last-icon">
-                      {last ? <Check size={26} /> : <Clock3 size={22} />}
-                    </span>
-                    <div>
-                      <span>Last successful check-in</span>
-                      <strong>
-                        {last
-                          ? `${last.teamCode} · ${last.teamName}`
-                          : "No check-ins yet"}
-                      </strong>
-                    </div>
-                    {last && <time>{formatTime(last.at)}</time>}
-                  </section>
-                  <section className="v-lock-card">
-                    <LockKeyhole size={24} />
-                    <div>
-                      <span>Scanner assignment</span>
-                      <strong>{label} Check-in</strong>
-                    </div>
-                    <span className="v-locked">LOCKED</span>
-                  </section>
-                  {!healthy && (
-                    <div className="v-notice">
-                      <WifiOff size={18} />
-                      <p>
-                        {!online
-                          ? "Scanning is paused until your connection returns."
-                          : "Progress is awaiting a fresh server update."}
-                      </p>
-                    </div>
-                  )}
-                  <p className="v-refreshed">
-                    Last refreshed {formatTime(snapshot.serverTime)} IST{" "}
+                          {percent}
+                          <small>%</small>
+                        </strong>
+                      </div>
+                      <div className="station-progress-remaining">
+                        <Clock3 size={15} aria-hidden="true" />
+                        <span>
+                          <strong>
+                            {Math.max(0, eligible.length - completed)}
+                          </strong>{" "}
+                          remaining
+                        </span>
+                      </div>
+                    </section>
                     <button
-                      aria-label="Refresh station"
-                      onClick={() => {
-                        void refresh().catch((cause) =>
-                          setError(errorMessage(cause)),
-                        );
-                      }}
+                      className="station-pass"
+                      onClick={openScanner}
+                      disabled={!online || !checkpointOpen}
+                      aria-labelledby="station-pass-title"
+                      aria-describedby="station-pass-instructions"
                     >
-                      <RefreshCw size={13} />
+                      <span className="station-pass-stub" aria-hidden="true">
+                        <QrCode size={38} strokeWidth={1.8} />
+                      </span>
+                      <span className="station-pass-copy">
+                        <strong id="station-pass-title">
+                          {!online
+                            ? "Scanner offline"
+                            : checkpointOpen
+                              ? "Open Scanner"
+                              : "Checkpoint closed"}
+                        </strong>
+                        <span id="station-pass-instructions">
+                          {!online
+                            ? "Reconnect to scan a team pass."
+                            : checkpointOpen
+                              ? "Scan a pass and select the members present."
+                              : schedule?.enabled &&
+                                  serverTime < Date.parse(schedule.opens)
+                                ? `Opens at ${formatTime(schedule.opens)} IST.`
+                                : `Scanning is closed for Day ${day}.`}
+                        </span>
+                      </span>
+                      <span className="station-pass-arrow" aria-hidden="true">
+                        <ArrowRight size={20} />
+                      </span>
                     </button>
-                  </p>
-                </>
-              )}
-              {tab === "history" && (
-                <section className="v-section">
-                  <div className="v-section-title">
-                    <h2>Recent {label.toLowerCase()} activity</h2>
-                    <span>{history.length} records</span>
+                    <section className="v-last-card">
+                      <span className="v-last-icon">
+                        {last ? <Check size={26} /> : <Clock3 size={22} />}
+                      </span>
+                      <div>
+                        <span>Last successful check-in</span>
+                        <strong>
+                          {last
+                            ? `${last.teamCode} · ${last.teamName}`
+                            : "No check-ins yet"}
+                        </strong>
+                      </div>
+                      {last && <time>{formatTime(last.at)}</time>}
+                    </section>
+                    <section className="v-lock-card">
+                      <LockKeyhole size={24} />
+                      <div>
+                        <span>Scanner assignment</span>
+                        <strong>{label} Check-in</strong>
+                      </div>
+                      <span className="v-locked">LOCKED</span>
+                    </section>
+                    {!healthy && (
+                      <div className="v-notice">
+                        <WifiOff size={18} />
+                        <p>
+                          {!online
+                            ? "Scanning is paused until your connection returns."
+                            : "Progress is awaiting a fresh server update."}
+                        </p>
+                      </div>
+                    )}
+                    <p className="v-refreshed">
+                      Last refreshed {formatTime(snapshot.serverTime)} IST{" "}
+                      <button
+                        aria-label="Refresh station"
+                        onClick={() => {
+                          void refresh().catch((cause) =>
+                            setError(errorMessage(cause)),
+                          );
+                        }}
+                      >
+                        <RefreshCw size={13} />
+                      </button>
+                    </p>
+                  </>
+                )}
+                {tab === "history" && (
+                  <section className="v-section">
+                    <div className="v-section-title">
+                      <h2>Recent {label.toLowerCase()} activity</h2>
+                      <span>{history.length} records</span>
+                    </div>
+                    {history.length === 0 ? (
+                      <div className="v-empty">
+                        <History size={38} />
+                        <h3>No check-ins yet</h3>
+                        <p>Confirmed teams will appear here.</p>
+                      </div>
+                    ) : (
+                      <div className="v-history-list">
+                        {history.slice(0, 75).map((claim) => (
+                          <article key={claim.id}>
+                            <span
+                              className={`v-record-status ${claim.status === "voided" ? "is-voided" : ""}`}
+                            >
+                              {claim.status === "confirmed" ? (
+                                <Check size={18} />
+                              ) : (
+                                <X size={18} />
+                              )}
+                            </span>
+                            <div>
+                              <strong>
+                                {claim.teamCode} · {claim.teamName}
+                              </strong>
+                              <small>
+                                {claim.status === "confirmed"
+                                  ? "Confirmed"
+                                  : "Corrected by admin"}{" "}
+                                · Category {claim.category}
+                              </small>
+                            </div>
+                            <time>{formatTime(claim.at)}</time>
+                          </article>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
+                {tab === "profile" && (
+                  <section className="v-section">
+                    <div className="v-profile-avatar">
+                      <UserRound size={35} />
+                    </div>
+                    <h2>{user.name}</h2>
+                    <p className="v-muted">
+                      Volunteer · Rising India Hackathon 2.0
+                    </p>
+                    <dl className="v-profile-details">
+                      <div>
+                        <dt>Assigned checkpoint</dt>
+                        <dd>
+                          <CheckpointIcon size={18} />
+                          {label}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Event day</dt>
+                        <dd>Day {day}</dd>
+                      </div>
+                      <div>
+                        <dt>Access</dt>
+                        <dd>
+                          <LockKeyhole size={16} />
+                          Locked to your station
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Schedule</dt>
+                        <dd>
+                          {schedule?.enabled
+                            ? `${formatTime(schedule.opens)} – ${formatTime(schedule.closes)} IST`
+                            : "Checkpoint closed"}
+                        </dd>
+                      </div>
+                    </dl>
+                    <div className="v-help">
+                      <ShieldCheck size={22} />
+                      <div>
+                        <strong>Every team needs your confirmation</strong>
+                        <p>
+                          {meal
+                            ? "Select the members receiving their meal now."
+                            : "Select the members entering now."}{" "}
+                          Contact the event administrator for corrections or
+                          lost passes.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      className="v-secondary v-signout"
+                      onClick={onLogout}
+                    >
+                      <LogOut size={18} />
+                      Sign out of station
+                    </button>
+                  </section>
+                )}
+                {error && (
+                  <div className="v-error" role="alert">
+                    <Info size={18} />
+                    {error}
                   </div>
-                  {history.length === 0 ? (
-                    <div className="v-empty">
-                      <History size={38} />
-                      <h3>No check-ins yet</h3>
-                      <p>Confirmed teams will appear here.</p>
-                    </div>
-                  ) : (
-                    <div className="v-history-list">
-                      {history.slice(0, 75).map((claim) => (
-                        <article key={claim.id}>
-                          <span
-                            className={`v-record-status ${claim.status === "voided" ? "is-voided" : ""}`}
-                          >
-                            {claim.status === "confirmed" ? (
-                              <Check size={18} />
-                            ) : (
-                              <X size={18} />
-                            )}
-                          </span>
-                          <div>
-                            <strong>
-                              {claim.teamCode} · {claim.teamName}
-                            </strong>
-                            <small>
-                              {claim.status === "confirmed"
-                                ? "Confirmed"
-                                : "Corrected by admin"}{" "}
-                              · Category {claim.category}
-                            </small>
-                          </div>
-                          <time>{formatTime(claim.at)}</time>
-                        </article>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              )}
-              {tab === "profile" && (
-                <section className="v-section">
-                  <div className="v-profile-avatar">
-                    <UserRound size={35} />
-                  </div>
-                  <h2>{user.name}</h2>
-                  <p className="v-muted">
-                    Volunteer · Rising India Hackathon 2.0
-                  </p>
-                  <dl className="v-profile-details">
-                    <div>
-                      <dt>Assigned checkpoint</dt>
-                      <dd>
-                        <CheckpointIcon size={18} />
-                        {label}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Event day</dt>
-                      <dd>Day {day}</dd>
-                    </div>
-                    <div>
-                      <dt>Access</dt>
-                      <dd>
-                        <LockKeyhole size={16} />
-                        Locked to your station
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Schedule</dt>
-                      <dd>
-                        {schedule?.enabled
-                          ? `${formatTime(schedule.opens)} – ${formatTime(schedule.closes)} IST`
-                          : "Checkpoint closed"}
-                      </dd>
-                    </div>
-                  </dl>
-                  <div className="v-help">
-                    <ShieldCheck size={22} />
-                    <div>
-                      <strong>Every team needs your confirmation</strong>
-                      <p>
-                        {meal
-                          ? "Select the members receiving their meal now."
-                          : "Select the members entering now."}{" "}
-                        Contact the event administrator for corrections or lost
-                        passes.
-                      </p>
-                    </div>
-                  </div>
-                  <button className="v-secondary v-signout" onClick={onLogout}>
-                    <LogOut size={18} />
-                    Sign out of station
-                  </button>
-                </section>
-              )}
-              {error && (
-                <div className="v-error" role="alert">
-                  <Info size={18} />
-                  {error}
-                </div>
-              )}
-            </main>
+                )}
+              </main>
+            </div>
             <nav className="v-bottom-nav" aria-label="Volunteer navigation">
               {(
                 [
@@ -718,6 +730,7 @@ export function Volunteer({
                   onClick={() => {
                     setError("");
                     setTab(item.id);
+                    stationScroll.current?.scrollTo({ top: 0 });
                   }}
                 >
                   <item.icon size={24} />
@@ -727,403 +740,410 @@ export function Volunteer({
             </nav>
           </>
         ) : (
-          <div
-            className="v-flow"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="v-flow-title"
-            ref={focusArea}
-            tabIndex={-1}
-          >
-            <div className="v-flow-heading">
-              <button
-                aria-label="Back to station"
-                disabled={busy || screen === "pending"}
-                onClick={reset}
-              >
-                <ArrowLeft size={21} />
-              </button>
-              <div>
-                <span>
-                  DAY {day} · {label.toUpperCase()}
-                </span>
-                <h1 id="v-flow-title">{title}</h1>
-              </div>
-              <CheckpointIcon size={22} />
-            </div>
-            {screen === "scan" && busy && <ScanCapture />}
-            {screen === "scan" && !busy && (
-              <>
-                <div
-                  className="v-camera v-viewfinder"
-                  data-live={cameraActive && online}
+          <>
+            {stationHeader}
+            <div
+              className="v-flow"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="v-flow-title"
+              ref={focusArea}
+              tabIndex={-1}
+            >
+              <div className="v-flow-heading">
+                <button
+                  aria-label="Back to station"
+                  disabled={busy || screen === "pending"}
+                  onClick={reset}
                 >
-                  <video
-                    ref={video}
-                    muted
-                    playsInline
-                    aria-label="Live QR scanner camera"
-                  />
-                  <div className="v-viewfinder-status" role="status">
-                    <span>
-                      <i aria-hidden="true" />
+                  <ArrowLeft size={21} />
+                </button>
+                <div>
+                  <span>
+                    DAY {day} · {label.toUpperCase()}
+                  </span>
+                  <h1 id="v-flow-title">{title}</h1>
+                </div>
+                <CheckpointIcon size={22} />
+              </div>
+              {screen === "scan" && busy && <ScanCapture />}
+              {screen === "scan" && !busy && (
+                <>
+                  <div
+                    className="v-camera v-viewfinder"
+                    data-live={cameraActive && online}
+                  >
+                    <video
+                      ref={video}
+                      muted
+                      playsInline
+                      aria-label="Live QR scanner camera"
+                    />
+                    <div className="v-viewfinder-status" role="status">
+                      <span>
+                        <i aria-hidden="true" />
+                        {!online
+                          ? "Offline"
+                          : cameraActive
+                            ? "Camera live"
+                            : cameraError
+                              ? "Camera unavailable"
+                              : error
+                                ? "Camera paused"
+                                : "Camera standby"}
+                      </span>
+                    </div>
+                    <div className="v-lens" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                      <i />
+                      <div className="v-lens-interior">
+                        {cameraActive ? (
+                          <span className="v-lens-sweep" />
+                        ) : (
+                          <Camera size={30} strokeWidth={1.4} />
+                        )}
+                      </div>
+                    </div>
+                    <p className="v-lens-caption">
                       {!online
-                        ? "Offline"
-                        : cameraActive
-                          ? "Camera live"
-                          : cameraError
-                            ? "Camera unavailable"
-                            : error
-                              ? "Camera paused"
-                              : "Camera standby"}
-                    </span>
+                        ? "Reconnect to scan a team pass"
+                        : cameraError
+                          ? "Choose a QR image or retry the camera"
+                          : "Fit the team QR inside the corners"}
+                    </p>
                   </div>
-                  <div className="v-lens" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                    <i />
-                    <div className="v-lens-interior">
-                      {cameraActive ? (
-                        <span className="v-lens-sweep" />
-                      ) : (
-                        <Camera size={30} strokeWidth={1.4} />
-                      )}
+                  {cameraError && (
+                    <div className="v-notice">
+                      <Camera size={20} />
+                      <p>{cameraError}</p>
                     </div>
-                  </div>
-                  <p className="v-lens-caption">
-                    {!online
-                      ? "Reconnect to scan a team pass"
-                      : cameraError
-                        ? "Choose a QR image or retry the camera"
-                        : "Fit the team QR inside the corners"}
-                  </p>
-                </div>
-                {cameraError && (
-                  <div className="v-notice">
-                    <Camera size={20} />
-                    <p>{cameraError}</p>
-                  </div>
-                )}
-                <div className="v-camera-actions v-scanner-controls">
-                  <button
-                    className="v-secondary"
-                    onClick={() => void startCamera()}
-                    disabled={busy || !online}
-                  >
-                    <RefreshCw size={18} />
-                    Retry camera
-                  </button>
-                  <button
-                    className="v-secondary"
-                    onClick={() => file.current?.click()}
-                    disabled={busy || !online}
-                  >
-                    <ImagePlus size={18} />
-                    Choose QR image
-                  </button>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    ref={file}
-                    hidden
-                    onChange={(event) =>
-                      void readImage(event.target.files?.[0])
-                    }
-                  />
-                </div>
-                <p className="v-scan-explainer v-scanner-hint">
-                  <ShieldCheck size={16} />
-                  Review the team and select the members present before
-                  confirming.
-                </p>
-                {gateway.kind === "demo" && (
-                  <div className="v-demo-tools">
-                    <strong>Try the check-in flow</strong>
-                    <p>Sample passes work without a camera.</p>
-                    <div>
-                      <button
-                        onClick={() => void resolveToken("RIH-DEMO-A-034")}
-                        disabled={busy || !online}
-                      >
-                        CodeCrafters <ChevronRight size={15} />
-                      </button>
-                      <button
-                        onClick={() => void resolveToken("RIH-DEMO-C-080")}
-                        disabled={busy || !online}
-                      >
-                        Unclaimed team <ChevronRight size={15} />
-                      </button>
-                    </div>
-                    <form
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        if (token.trim()) void resolveToken(token);
-                      }}
+                  )}
+                  <div className="v-camera-actions v-scanner-controls">
+                    <button
+                      className="v-secondary"
+                      onClick={() => void startCamera()}
+                      disabled={busy || !online}
                     >
-                      <input
-                        value={token}
-                        onChange={(event) => setToken(event.target.value)}
-                        placeholder="Paste a demo pass token"
-                        aria-label="Demo pass token"
-                      />
-                      <button
-                        aria-label="Verify demo pass token"
-                        disabled={busy || !online || !token.trim()}
-                      >
-                        <ArrowRight size={19} />
-                      </button>
-                    </form>
+                      <RefreshCw size={18} />
+                      Retry camera
+                    </button>
+                    <button
+                      className="v-secondary"
+                      onClick={() => file.current?.click()}
+                      disabled={busy || !online}
+                    >
+                      <ImagePlus size={18} />
+                      Choose QR image
+                    </button>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      ref={file}
+                      hidden
+                      onChange={(event) =>
+                        void readImage(event.target.files?.[0])
+                      }
+                    />
                   </div>
-                )}
-              </>
-            )}
-            {screen === "verify" && preview && (
-              <section className="v-team-card v-review">
-                <header className="v-review-identity">
-                  <div className="v-review-id-line">
-                    <span className="v-checkpoint-pill">
-                      <CheckpointIcon size={16} />
-                      {label} Check-in · Day {preview.day}
-                    </span>
-                    <span className="v-team-code">{preview.team.code}</span>
-                  </div>
-                  <h2>{preview.team.name}</h2>
-                  <p className="v-college">
-                    <Landmark size={19} />
-                    {preview.team.college}
+                  <p className="v-scan-explainer v-scanner-hint">
+                    <ShieldCheck size={16} />
+                    Review the team and select the members present before
+                    confirming.
                   </p>
-                  <div className="v-team-meta">
-                    <span>
-                      <Tag size={16} />
-                      Category {preview.team.category} ·{" "}
-                      {categories[preview.team.category]}
-                    </span>
-                    <span>
-                      <UsersRound size={16} />
-                      {preview.team.members.length}{" "}
-                      {preview.team.members.length === 1 ? "member" : "members"}
-                    </span>
-                  </div>
-                </header>
-                <div className="v-members">
-                  <div className="v-review-list-heading">
-                    <h3>Verify team members</h3>
-                    <output aria-live="polite">
-                      {selectedMembers.length} selected
-                    </output>
-                  </div>
-                  <p>Select the members present now.</p>
-                  {preview.team.members.map((member, index) => {
-                    const checkedIn =
-                      preview.checkedMemberIndices?.includes(index) ?? false;
-                    return (
-                      <label
-                        className="v-member-row"
-                        key={index}
-                        data-recorded={checkedIn || undefined}
+                  {gateway.kind === "demo" && (
+                    <div className="v-demo-tools">
+                      <strong>Try the check-in flow</strong>
+                      <p>Sample passes work without a camera.</p>
+                      <div>
+                        <button
+                          onClick={() => void resolveToken("RIH-DEMO-A-034")}
+                          disabled={busy || !online}
+                        >
+                          CodeCrafters <ChevronRight size={15} />
+                        </button>
+                        <button
+                          onClick={() => void resolveToken("RIH-DEMO-C-080")}
+                          disabled={busy || !online}
+                        >
+                          Unclaimed team <ChevronRight size={15} />
+                        </button>
+                      </div>
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          if (token.trim()) void resolveToken(token);
+                        }}
                       >
                         <input
-                          type="checkbox"
-                          disabled={checkedIn || busy}
-                          checked={checkedIn || selectedMembers.includes(index)}
-                          onChange={(event) => {
-                            const checked = event.target.checked;
-                            setSelectedMembers((current) =>
-                              checked
-                                ? [...current, index].sort((a, b) => a - b)
-                                : current.filter((item) => item !== index),
-                            );
-                          }}
+                          value={token}
+                          onChange={(event) => setToken(event.target.value)}
+                          placeholder="Paste a demo pass token"
+                          aria-label="Demo pass token"
                         />
-                        <span className="v-member-details">
-                          <strong>{member}</strong>
-                          {checkedIn && <small>Already checked in</small>}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-                <div className="v-eligibility">
-                  <ShieldCheck size={21} />
-                  <div>
-                    <strong>{label} confirmation</strong>
-                    <span>
-                      {changedDay
-                        ? `Day ${day} is now active. Scan the pass again.`
-                        : seconds > 0
-                          ? `Confirmation expires in ${seconds}s`
-                          : "Preview expired. Scan the pass again."}
-                    </span>
-                  </div>
-                </div>
-                <button
-                  className="v-primary"
-                  onClick={() =>
-                    void confirm({
-                      previewId: preview.id,
-                      requestId: randomId(),
-                      memberIndices: selectedMembers,
-                    })
-                  }
-                  disabled={
-                    busy ||
-                    !online ||
-                    changedDay ||
-                    seconds <= 0 ||
-                    selectedMembers.length === 0
-                  }
-                >
-                  <CheckCircle2 size={21} />
-                  {busy ? "Confirming…" : `Confirm ${label} Check-in`}
-                </button>
-                <button
-                  className="v-text-button"
-                  onClick={reset}
-                  disabled={busy}
-                >
-                  {changedDay
-                    ? `Return to Day ${day} station`
-                    : "Cancel and return to station"}
-                </button>
-                <p className="v-confirm-note">
-                  <LockKeyhole size={14} />
-                  Each member can check in once per checkpoint and event day
-                </p>
-              </section>
-            )}
-            {screen === "result" && receipt && (
-              <section
-                className={`v-result v-result-${receipt.code.toLowerCase()}`}
-              >
-                {receipt.code === "CONFIRMED" ? (
-                  <ReceiptSuccess />
-                ) : (
-                  <>
-                    <div className="v-result-icon" aria-hidden="true">
-                      {receipt.code === "VOIDED" ? (
-                        <Info size={44} />
-                      ) : (
-                        <X size={44} />
-                      )}
+                        <button
+                          aria-label="Verify demo pass token"
+                          disabled={busy || !online || !token.trim()}
+                        >
+                          <ArrowRight size={19} />
+                        </button>
+                      </form>
                     </div>
-                    <h2>
-                      {receipt.code === "VOIDED"
-                        ? "Check-in Corrected"
-                        : "Already Checked In"}
-                    </h2>
-                  </>
-                )}
-                <p>
-                  {receipt.code === "CONFIRMED"
-                    ? (receipt.claim.quantity ?? 0) +
-                      (receipt.claim.quantity === 1
-                        ? " member checked in. "
-                        : " members checked in. ") +
-                      (receipt.remainingCount === 0
-                        ? "Everyone has checked in for this checkpoint."
-                        : (receipt.remainingCount ?? 0) +
-                          " remaining can use the same QR.")
-                    : receipt.code === "VOIDED"
-                      ? "An administrator reversed this action. Please contact the event desk before serving."
-                      : `${label} was already recorded for this team on Day ${receipt.claim.day}.`}
-                </p>
-                <div className="v-result-team">
-                  <UsersRound size={28} />
-                  <div>
-                    <strong>{receipt.claim.teamName}</strong>
-                    <span>
-                      {receipt.claim.teamCode} · Category{" "}
-                      {receipt.claim.category}
-                    </span>
+                  )}
+                </>
+              )}
+              {screen === "verify" && preview && (
+                <section className="v-team-card v-review">
+                  <header className="v-review-identity">
+                    <div className="v-review-id-line">
+                      <span className="v-checkpoint-pill">
+                        <CheckpointIcon size={16} />
+                        {label} Check-in · Day {preview.day}
+                      </span>
+                      <span className="v-team-code">{preview.team.code}</span>
+                    </div>
+                    <h2>{preview.team.name}</h2>
+                    <p className="v-college">
+                      <Landmark size={19} />
+                      {preview.team.college}
+                    </p>
+                    <div className="v-team-meta">
+                      <span>
+                        <Tag size={16} />
+                        Category {preview.team.category} ·{" "}
+                        {categories[preview.team.category]}
+                      </span>
+                      <span>
+                        <UsersRound size={16} />
+                        {preview.team.members.length}{" "}
+                        {preview.team.members.length === 1
+                          ? "member"
+                          : "members"}
+                      </span>
+                    </div>
+                  </header>
+                  <div className="v-members">
+                    <div className="v-review-list-heading">
+                      <h3>Verify team members</h3>
+                      <output aria-live="polite">
+                        {selectedMembers.length} selected
+                      </output>
+                    </div>
+                    <p>Select the members present now.</p>
+                    {preview.team.members.map((member, index) => {
+                      const checkedIn =
+                        preview.checkedMemberIndices?.includes(index) ?? false;
+                      return (
+                        <label
+                          className="v-member-row"
+                          key={index}
+                          data-recorded={checkedIn || undefined}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={checkedIn || busy}
+                            checked={
+                              checkedIn || selectedMembers.includes(index)
+                            }
+                            onChange={(event) => {
+                              const checked = event.target.checked;
+                              setSelectedMembers((current) =>
+                                checked
+                                  ? [...current, index].sort((a, b) => a - b)
+                                  : current.filter((item) => item !== index),
+                              );
+                            }}
+                          />
+                          <span className="v-member-details">
+                            <strong>{member}</strong>
+                            {checkedIn && <small>Already checked in</small>}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
-                </div>
-                <div className="v-receipt-time">
-                  <Clock3 size={20} />
-                  <div>
-                    <span>
-                      {receipt.code === "CONFIRMED"
-                        ? "Confirmed at"
-                        : "Original check-in"}
-                    </span>
-                    <strong>
-                      {formatTime(receipt.claim.at)} IST · Day{" "}
-                      {receipt.claim.day}
-                    </strong>
+                  <div className="v-eligibility">
+                    <ShieldCheck size={21} />
+                    <div>
+                      <strong>{label} confirmation</strong>
+                      <span>
+                        {changedDay
+                          ? `Day ${day} is now active. Scan the pass again.`
+                          : seconds > 0
+                            ? `Confirmation expires in ${seconds}s`
+                            : "Preview expired. Scan the pass again."}
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <p className="v-receipt-id">
-                  Receipt {receipt.claim.id.slice(0, 12)}
-                </p>
-                <button
-                  className="v-primary"
-                  onClick={() => {
-                    reset();
-                    setScreen("scan");
-                  }}
-                >
-                  <QrCode size={22} />
-                  Scan Next Team
-                  <ArrowRight size={20} />
-                </button>
-                <button className="v-text-button" onClick={reset}>
-                  Back to dashboard
-                </button>
-              </section>
-            )}
-            {screen === "pending" && (
-              <section className="v-pending">
-                <div className="v-pending-icon">
-                  <WifiOff size={42} />
-                </div>
-                <h2>Verification pending</h2>
-                <p>
-                  The connection interrupted the response. Your check-in may
-                  already be recorded.
-                </p>
-                <div className="v-help">
-                  <ShieldCheck size={22} />
-                  <p>
-                    Wait for a verified result before admitting the team or
-                    handing over a meal. Checking again uses the original
-                    request.
+                  <button
+                    className="v-primary"
+                    onClick={() =>
+                      void confirm({
+                        previewId: preview.id,
+                        requestId: randomId(),
+                        memberIndices: selectedMembers,
+                      })
+                    }
+                    disabled={
+                      busy ||
+                      !online ||
+                      changedDay ||
+                      seconds <= 0 ||
+                      selectedMembers.length === 0
+                    }
+                  >
+                    <CheckCircle2 size={21} />
+                    {busy ? "Confirming…" : `Confirm ${label} Check-in`}
+                  </button>
+                  <button
+                    className="v-text-button"
+                    onClick={reset}
+                    disabled={busy}
+                  >
+                    {changedDay
+                      ? `Return to Day ${day} station`
+                      : "Cancel and return to station"}
+                  </button>
+                  <p className="v-confirm-note">
+                    <LockKeyhole size={14} />
+                    Each member can check in once per checkpoint and event day
                   </p>
-                </div>
-                <button
-                  className="v-primary"
-                  onClick={() => void retryPending()}
-                  disabled={busy || !online}
+                </section>
+              )}
+              {screen === "result" && receipt && (
+                <section
+                  className={`v-result v-result-${receipt.code.toLowerCase()}`}
                 >
-                  <RefreshCw size={21} />
-                  {busy ? "Checking record…" : "Check original result"}
-                </button>
-                <p className="v-muted">
-                  If the connection stays unavailable, contact the event
-                  administrator with this reference.
-                </p>
-                <code>{pending?.requestId}</code>
-              </section>
-            )}
-            {error && (
-              <div className="v-error" role="alert">
-                <XCircle size={19} />
-                {error}
+                  {receipt.code === "CONFIRMED" ? (
+                    <ReceiptSuccess />
+                  ) : (
+                    <>
+                      <div className="v-result-icon" aria-hidden="true">
+                        {receipt.code === "VOIDED" ? (
+                          <Info size={44} />
+                        ) : (
+                          <X size={44} />
+                        )}
+                      </div>
+                      <h2>
+                        {receipt.code === "VOIDED"
+                          ? "Check-in Corrected"
+                          : "Already Checked In"}
+                      </h2>
+                    </>
+                  )}
+                  <p>
+                    {receipt.code === "CONFIRMED"
+                      ? (receipt.claim.quantity ?? 0) +
+                        (receipt.claim.quantity === 1
+                          ? " member checked in. "
+                          : " members checked in. ") +
+                        (receipt.remainingCount === 0
+                          ? "Everyone has checked in for this checkpoint."
+                          : (receipt.remainingCount ?? 0) +
+                            " remaining can use the same QR.")
+                      : receipt.code === "VOIDED"
+                        ? "An administrator reversed this action. Please contact the event desk before serving."
+                        : `${label} was already recorded for this team on Day ${receipt.claim.day}.`}
+                  </p>
+                  <div className="v-result-team">
+                    <UsersRound size={28} />
+                    <div>
+                      <strong>{receipt.claim.teamName}</strong>
+                      <span>
+                        {receipt.claim.teamCode} · Category{" "}
+                        {receipt.claim.category}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="v-receipt-time">
+                    <Clock3 size={20} />
+                    <div>
+                      <span>
+                        {receipt.code === "CONFIRMED"
+                          ? "Confirmed at"
+                          : "Original check-in"}
+                      </span>
+                      <strong>
+                        {formatTime(receipt.claim.at)} IST · Day{" "}
+                        {receipt.claim.day}
+                      </strong>
+                    </div>
+                  </div>
+                  <p className="v-receipt-id">
+                    Receipt {receipt.claim.id.slice(0, 12)}
+                  </p>
+                  <button
+                    className="v-primary"
+                    onClick={() => {
+                      reset();
+                      setScreen("scan");
+                    }}
+                  >
+                    <QrCode size={22} />
+                    Scan Next Team
+                    <ArrowRight size={20} />
+                  </button>
+                  <button className="v-text-button" onClick={reset}>
+                    Back to dashboard
+                  </button>
+                </section>
+              )}
+              {screen === "pending" && (
+                <section className="v-pending">
+                  <div className="v-pending-icon">
+                    <WifiOff size={42} />
+                  </div>
+                  <h2>Verification pending</h2>
+                  <p>
+                    The connection interrupted the response. Your check-in may
+                    already be recorded.
+                  </p>
+                  <div className="v-help">
+                    <ShieldCheck size={22} />
+                    <p>
+                      Wait for a verified result before admitting the team or
+                      handing over a meal. Checking again uses the original
+                      request.
+                    </p>
+                  </div>
+                  <button
+                    className="v-primary"
+                    onClick={() => void retryPending()}
+                    disabled={busy || !online}
+                  >
+                    <RefreshCw size={21} />
+                    {busy ? "Checking record…" : "Check original result"}
+                  </button>
+                  <p className="v-muted">
+                    If the connection stays unavailable, contact the event
+                    administrator with this reference.
+                  </p>
+                  <code>{pending?.requestId}</code>
+                </section>
+              )}
+              {error && (
+                <div className="v-error" role="alert">
+                  <XCircle size={19} />
+                  {error}
+                </div>
+              )}
+              {!online && (
+                <div className="v-notice" role="status">
+                  <WifiOff size={18} />
+                  <p>You are offline. Reconnect to continue safely.</p>
+                </div>
+              )}
+              <div className="v-flow-footer">
+                {online ? <Wifi size={15} /> : <WifiOff size={15} />}
+                <span>
+                  {online ? "Connection available" : "Connection unavailable"}
+                </span>
+                <BadgeCheck size={16} />
               </div>
-            )}
-            {!online && (
-              <div className="v-notice" role="status">
-                <WifiOff size={18} />
-                <p>You are offline. Reconnect to continue safely.</p>
-              </div>
-            )}
-            <div className="v-flow-footer">
-              {online ? <Wifi size={15} /> : <WifiOff size={15} />}
-              <span>
-                {online ? "Connection available" : "Connection unavailable"}
-              </span>
-              <BadgeCheck size={16} />
             </div>
-          </div>
+          </>
         )}
       </div>
     </div>

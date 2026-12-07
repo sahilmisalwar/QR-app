@@ -1128,10 +1128,6 @@
   .v-main {
     min-height: calc(100dvh - 255px);
   }
-  .v-bottom-nav {
-    position: sticky;
-    padding-bottom: max(15px, env(safe-area-inset-bottom));
-  }
   .v-main {
     padding-top: 8px;
   }
@@ -1153,6 +1149,26 @@
   }
   .v-flow {
     min-height: calc(100dvh - 150px);
+  }
+}
+@media (max-width: 560px), (display-mode: standalone) {
+  .v-stage:has(.v-station-shell) {
+    padding-block: 0;
+  }
+  .v-app.v-station-shell {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .v-station-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+  .v-station-shell .v-bottom-nav {
+    position: static;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   }
 }
 @media (max-width: 370px) {
