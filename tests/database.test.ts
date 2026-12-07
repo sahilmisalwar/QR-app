@@ -37,7 +37,8 @@ before(async () => {
     create role authenticated;
     create schema auth;
     create schema vault;
-    create table auth.users(id uuid primary key, email text unique, raw_app_meta_data jsonb, raw_user_meta_data jsonb);
+    create table auth.users(id uuid primary key, email text unique, raw_app_meta_data jsonb, raw_user_meta_data jsonb,
+      email_confirmed_at timestamptz, encrypted_password text);
     create table auth.sessions(id uuid primary key, user_id uuid);
     create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
     create function auth.jwt() returns jsonb language sql stable as $$select current_setting('request.jwt.claims',true)::jsonb$$;
@@ -382,15 +383,35 @@ test("trusted Auth provisioning creates only a volunteer and rolls back on assig
   };
   const email = `entry_lead@${event}.volunteers.invalid`;
   await db.exec("reset role");
-  await db.query(
-    "insert into auth.users(id,email,raw_app_meta_data) values ($1,$2,$3)",
-    [assignedId, email, JSON.stringify({ rih_volunteer: input })],
-  );
+  // Auth Admin creates the row before applying the trusted app metadata.
+  await db.query("insert into auth.users(id,email) values ($1,$2)", [
+    assignedId,
+    email,
+  ]);
+  await db.query("update auth.users set raw_app_meta_data=$2 where id=$1", [
+    assignedId,
+    JSON.stringify({ rih_volunteer: input }),
+  ]);
   await actor(assignedId, "aal1");
   const created = await call("context");
   assert.equal(created.role, "volunteer");
   assert.equal(created.mode, "entry");
   assert.equal(created.username, "entry_lead");
+  await actor(admin);
+  await call("assign", {
+    staff: { ...created, mode: "dinner", active: false },
+  });
+  await db.exec("reset role");
+  await db.query(
+    "update auth.users set raw_app_meta_data=raw_app_meta_data where id=$1",
+    [assignedId],
+  );
+  const preserved = (
+    await db.query("select mode,active from ops.staff where id=$1", [
+      assignedId,
+    ])
+  ).rows[0];
+  assert.deepEqual(preserved, { mode: "dinner", active: false });
 
   await db.exec("reset role");
   const rejectedId = crypto.randomUUID();
